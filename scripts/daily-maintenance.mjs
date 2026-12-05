@@ -42,22 +42,22 @@ async function githubRequest(path, init = {}) {
   return response.json();
 }
 
-async function paginate(path) {
+async function paginate(path, readToken = token) {
   const results = [];
   let nextPath = path;
 
   while (nextPath !== null) {
     const response = await fetch(buildGitHubApiUrl(apiUrl, nextPath), {
+      redirect: "error",
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${readToken}`,
         "X-GitHub-Api-Version": API_VERSION
       }
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`GET ${nextPath} failed (${response.status}): ${errorText}`);
+      throw new Error(`GET ${nextPath} failed (${response.status})`);
     }
 
     const page = await response.json();
@@ -120,24 +120,10 @@ async function readCodeScanningAlerts() {
 
 async function readDependabotAlerts() {
   const alerts = await paginate(
-    `/repos/${owner}/${repo}/dependabot/alerts?state=open&per_page=100`
+    `/repos/${owner}/${repo}/dependabot/alerts?state=open&per_page=100`,
+    process.env.DEPENDABOT_ALERTS_TOKEN || token
   );
-  return alerts
-    .map((alert) => ({
-      number: alert.number,
-      url: alert.html_url,
-      severity:
-        alert.security_advisory?.severity ?? alert.security_vulnerability?.severity ?? "unknown",
-      packageName:
-        alert.dependency?.package?.name ??
-        alert.security_vulnerability?.package?.name ??
-        "unknown package",
-      ecosystem:
-        alert.dependency?.package?.ecosystem ??
-        alert.security_vulnerability?.package?.ecosystem ??
-        "unknown ecosystem"
-    }))
-    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
+  return alerts.length;
 }
 
 async function ensureLabelExists() {
@@ -209,18 +195,18 @@ async function closeDailyIssue(existingIssue, body) {
 
 async function main() {
   const fetchErrors = [];
-  const [pullRequests, codeScanningAlerts, dependabotAlerts] = await Promise.all([
+  const [pullRequests, codeScanningAlerts, dependabotAlertCount] = await Promise.all([
     readOpenPullRequests().catch((error) => {
       fetchErrors.push(`Pull requests: ${error.message}`);
-      return [];
+      return null;
     }),
     readCodeScanningAlerts().catch((error) => {
       fetchErrors.push(`Code scanning alerts: ${error.message}`);
-      return [];
+      return null;
     }),
     readDependabotAlerts().catch((error) => {
       fetchErrors.push(`Dependabot alerts: ${error.message}`);
-      return [];
+      return null;
     })
   ]);
 
@@ -231,7 +217,7 @@ async function main() {
     generatedAt: generatedAt,
     pullRequests: pullRequests,
     codeScanningAlerts: codeScanningAlerts,
-    dependabotAlerts: dependabotAlerts,
+    dependabotAlertCount: dependabotAlertCount,
     fetchErrors: fetchErrors
   };
   const body = buildDailyMaintenanceBody(report);
@@ -239,6 +225,11 @@ async function main() {
 
   if (hasActionableDailyMaintenance(report)) {
     await upsertDailyIssue(body, existingIssue);
+    if (fetchErrors.length > 0) {
+      throw new Error(
+        "Maintenance issue updated with incomplete GitHub data. See its Fetch Errors section."
+      );
+    }
   } else {
     await closeDailyIssue(existingIssue, body);
   }

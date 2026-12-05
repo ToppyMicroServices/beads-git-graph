@@ -43,8 +43,8 @@ describe("scheduled automation metadata", () => {
     expect(dependabotConfig).toContain('- "security"');
   });
 
-  it("runs the safe-update sweep before maintenance and prerelease jobs", () => {
-    expect(dailyPrereleaseWorkflow).toContain('cron: "30 1 * * *"');
+  it("runs updates and maintenance daily and packages prereleases weekly", () => {
+    expect(dailyPrereleaseWorkflow).toContain('cron: "30 1 * * 1"');
     expect(dailySafeUpdatesWorkflow).toContain('cron: "50 1 * * *"');
     expect(dailyMaintenanceWorkflow).toContain('cron: "15 2 * * *"');
   });
@@ -75,8 +75,9 @@ describe("scheduled automation metadata", () => {
     expect(codeqlWorkflow).toContain("name: CodeQL");
     expect(codeqlWorkflow).toContain('cron: "0 2 * * 1"');
     expect(codeqlWorkflow).toContain("workflow_dispatch:");
-    expect(codeqlWorkflow).toContain("github/codeql-action/init@");
-    expect(codeqlWorkflow).toContain("github/codeql-action/analyze@");
+    const init = codeqlWorkflow.match(/github\/codeql-action\/init@([0-9a-f]{40})/);
+    expect(init).not.toBeNull();
+    expect(codeqlWorkflow).toContain(`github/codeql-action/analyze@${init?.[1]}`);
   });
 
   it("keeps CI cross-platform smoke manual-only", () => {

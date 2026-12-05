@@ -57,15 +57,15 @@ afterEach(() => {
   }
 });
 
-describe("daily prerelease automation", () => {
+describe("weekly prerelease automation", () => {
   it("uses the tracked CHANGELOG.md path consistently", () => {
     expect(dailyPrereleaseWorkflow).toContain("CHANGELOG.md");
     expect(dailyPrereleaseWorkflow).not.toContain("changelog.md");
   });
 
   it("keeps a scheduled prerelease workflow wired to the daily release script", () => {
-    expect(dailyPrereleaseWorkflow).toContain("name: Daily Prerelease");
-    expect(dailyPrereleaseWorkflow).toContain('cron: "30 1 * * *"');
+    expect(dailyPrereleaseWorkflow).toContain("name: Weekly Prerelease");
+    expect(dailyPrereleaseWorkflow).toContain('cron: "30 1 * * 1"');
     expect(dailyPrereleaseWorkflow).toContain("workflow_dispatch:");
     expect(dailyPrereleaseWorkflow).toContain("actions: write");
     expect(dailyPrereleaseWorkflow).toContain("node ./scripts/daily-release.mjs --write-changelog");
@@ -84,7 +84,7 @@ describe("daily prerelease automation", () => {
     expect(dailyPrereleaseWorkflow).not.toContain("pnpm dlx");
     expect(dailyPrereleaseWorkflow).toContain("gh release create");
     expect(dailyPrereleaseWorkflow).toContain("--prerelease");
-    expect(dailyPrereleaseWorkflow).toContain("Publish daily prerelease to VS Marketplace");
+    expect(dailyPrereleaseWorkflow).toContain("Publish weekly prerelease to VS Marketplace");
     expect(dailyPrereleaseWorkflow).toContain("--skip-duplicate --pre-release");
   });
 
