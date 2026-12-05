@@ -94,7 +94,7 @@ function getCommitsSince(tag) {
 }
 
 function buildDailySnapshot(commits, repositoryUrl) {
-  const lines = [GENERATED_START, "### Daily Snapshot", ""];
+  const lines = [GENERATED_START, "### Weekly Snapshot", ""];
 
   if (commits.length === 0) {
     lines.push("- No unreleased commits are queued above the latest stable tag.");
@@ -208,11 +208,11 @@ function buildReleaseNotes({ changelog, stableVersion, dailyVersion, latestStabl
   const releaseDate = new Date();
   const unreleasedBody = extractUnreleasedBody(changelog);
   const lines = [
-    "# Daily Pre-release",
+    "# Weekly Pre-release",
     "",
     `Generated: ${formatUtcTimestamp(releaseDate)}`,
     `Base stable version: \`${stableVersion}\``,
-    `Daily prerelease version: \`${dailyVersion}\``,
+    `Weekly prerelease version: \`${dailyVersion}\``,
     latestStableTag === null
       ? "Base comparison: initial repository state"
       : `Base comparison: \`${latestStableTag}\``,

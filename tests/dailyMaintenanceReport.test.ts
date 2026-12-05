@@ -11,7 +11,7 @@ describe("daily maintenance report", () => {
       hasActionableDailyMaintenance({
         pullRequests: [{ number: 1 }],
         codeScanningAlerts: [],
-        dependabotAlerts: [],
+        dependabotAlertCount: 0,
         fetchErrors: []
       })
     ).toBe(true);
@@ -20,10 +20,23 @@ describe("daily maintenance report", () => {
       hasActionableDailyMaintenance({
         pullRequests: [],
         codeScanningAlerts: [],
-        dependabotAlerts: [],
+        dependabotAlertCount: 0,
         fetchErrors: []
       })
     ).toBe(false);
+  });
+
+  it("keeps an incomplete report actionable and distinguishes it from zero alerts", () => {
+    const report = {
+      repository: "example/project",
+      generatedAt: "2026-03-21T00:15:00.000Z",
+      pullRequests: [],
+      codeScanningAlerts: [],
+      dependabotAlertCount: null,
+      fetchErrors: ["Dependabot alerts: 403"]
+    };
+    expect(hasActionableDailyMaintenance(report)).toBe(true);
+    expect(buildDailyMaintenanceBody(report)).toContain("## Open Dependabot Alerts (unavailable)");
   });
 
   it("renders a readable markdown summary", () => {
@@ -48,15 +61,7 @@ describe("daily maintenance report", () => {
           tool: "CodeQL"
         }
       ],
-      dependabotAlerts: [
-        {
-          number: 4,
-          url: "https://example.com/dependabot/4",
-          severity: "medium",
-          packageName: "dompurify",
-          ecosystem: "npm"
-        }
-      ],
+      dependabotAlertCount: 1,
       fetchErrors: ["Dependabot alerts: forbidden"]
     });
 
@@ -66,7 +71,7 @@ describe("daily maintenance report", () => {
     expect(body).toContain("## Open Code Scanning Alerts (1)");
     expect(body).toContain("Command injection — HIGH — CodeQL");
     expect(body).toContain("## Open Dependabot Alerts (1)");
-    expect(body).toContain("dompurify — MEDIUM — npm");
+    expect(body).toContain("/security/dependabot");
     expect(body).toContain("## Fetch Errors (1)");
   });
 });
