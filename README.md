@@ -19,9 +19,11 @@ Install **Beads Git Graph** in VS Code 1.120 or later.
    task named **Review the release notes**.
 3. In **Graph**, open **Details** on the review task. Choose **Edit task → Dependencies**, select
    **Draft the release notes** under **Tasks that must finish first**, and confirm.
-4. The arrow now runs from **Draft** to **Review**. In the draft task's **Details**, choose
-   **Edit task → Status → Closed**. The review task now shows **Next · Ready**. To see the
-   completed task again, include **Closed** in the status filters.
+4. The arrow runs from the draft task to the review task. **Draft the release notes** shows
+   **Next · Ready**. In the review task's **Details**, choose **Draft the release notes** under
+   **Prerequisites** to open the draft task.
+5. Choose **Edit task → Status → Closed**. **Review the release notes** now shows **Next · Ready**.
+   To see the completed draft again, include **Closed** in the status filters.
 
 The first write saves these tasks in `.taskgraph/tasks.json` in your folder. This walkthrough
 needs no account, Git repository, task CLI, or AI provider.
