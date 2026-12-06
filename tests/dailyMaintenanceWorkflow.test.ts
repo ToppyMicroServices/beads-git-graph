@@ -49,3 +49,45 @@ it("updates only the existing bot report body with safe aggregates even after pa
   expect(publications[0].body).toContain("Available | 0");
   expect(publications[0].body).not.toContain("private");
 });
+
+it.each([
+  ["/repositories/1234/dependabot/alerts", true],
+  ["/repos/owner/demo/dependabot/alerts", true],
+  ["/repositories/9999/dependabot/alerts", false],
+  ["/repositories/1234/code-scanning/alerts", false]
+])("accepts only this repository's Dependabot pagination path %s", async (nextPath, allowed) => {
+  vi.stubEnv("GITHUB_REPOSITORY", "owner/demo");
+  vi.stubEnv("GITHUB_REPOSITORY_ID", "1234");
+  vi.stubEnv("GITHUB_API_URL", "https://api.github.com");
+  vi.stubEnv("GITHUB_TOKEN", "fixture-default");
+  let followed = false;
+  let published = "";
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    const path = new URL(url);
+    if (options.method === "PATCH") {
+      published = JSON.parse(String(options.body)).body;
+      return Response.json({});
+    }
+    if (path.pathname.endsWith("/issues"))
+      return Response.json([
+        { number: 22, title: "Daily GitHub Maintenance", user: { login: "github-actions[bot]" } }
+      ]);
+    if (path.searchParams.has("after")) {
+      followed = true;
+      return Response.json([{}, {}]);
+    }
+    if (path.pathname.endsWith("/dependabot/alerts")) {
+      return Response.json([{}], {
+        headers: { link: `<https://api.github.com${nextPath}?state=open&after=cursor>; rel="next"` }
+      });
+    }
+    return Response.json([]);
+  });
+  const run = import("../scripts/daily-maintenance.mjs");
+  if (allowed) await run;
+  else await expect(run).rejects.toThrow("unavailable sources");
+  expect(followed).toBe(allowed);
+  expect(published).toContain(
+    allowed ? "| Dependabot | Available | 3 |" : "| Dependabot | Incomplete pagination | — |"
+  );
+});

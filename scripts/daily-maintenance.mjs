@@ -58,10 +58,15 @@ const results = {};
 await Promise.all(
   feeds.map(async (feed) => {
     try {
-      const first = `${root}/${feed.api}?state=open&per_page=100`;
+      const feedPath = `${root}/${feed.api}`;
+      const paths = new Set([feedPath]);
+      const repositoryId = process.env.GITHUB_REPOSITORY_ID;
+      if (repositoryId && /^\d+$/.test(repositoryId))
+        paths.add(`/repositories/${repositoryId}/${feed.api}`);
+      const first = `${feedPath}?state=open&per_page=100`;
       results[feed.key] = {
         count: await collectCount((next) => {
-          if (next && next.split("?")[0] !== first.split("?")[0])
+          if (next && !paths.has(next.split("?")[0]))
             throw new Error("Unexpected feed pagination path");
           return page(next ?? first);
         })
