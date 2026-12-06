@@ -102,7 +102,7 @@ export function planDependabotTriage(pullRequests) {
       dependency: classifyDependabotUpdate(pullRequest.title)
     }));
 
-  const supersededPullRequestNumbers = new Set();
+  const supersededBy = new Map();
   const pullRequestsByDependency = new Map();
 
   for (const pullRequest of dependabotPullRequests) {
@@ -122,11 +122,11 @@ export function planDependabotTriage(pullRequests) {
         const versionComparison = compareSemverDesc(leftVersion, rightVersion);
         if (versionComparison !== 0) return versionComparison;
       }
-      return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
+      return right.number - left.number;
     });
 
     for (const pullRequest of rankedPullRequests.slice(1)) {
-      supersededPullRequestNumbers.add(pullRequest.number);
+      supersededBy.set(pullRequest.number, rankedPullRequests[0].number);
     }
   }
 
@@ -140,15 +140,22 @@ export function planDependabotTriage(pullRequests) {
     }
 
     const dependency = classifyDependabotUpdate(pullRequest.title);
-    if (supersededPullRequestNumbers.has(pullRequest.number)) {
+    if (
+      supersededBy.has(pullRequest.number) ||
+      pullRequest.labels.includes(LABELS.superseded.name)
+    ) {
       return {
         ...pullRequest,
         dependency: dependency,
-        action: "close-superseded"
+        action: "superseded",
+        supersededBy: supersededBy.get(pullRequest.number)
       };
     }
 
-    if (dependency.dependencyName === "@types/vscode") {
+    if (
+      dependency.dependencyName === "@types/vscode" ||
+      pullRequest.labels.includes(LABELS.manualReview.name)
+    ) {
       return {
         ...pullRequest,
         dependency: dependency,
@@ -191,7 +198,10 @@ function createGithubClient() {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`${init.method ?? "GET"} ${path} failed (${response.status}): ${errorText}`);
+      throw Object.assign(
+        new Error(`${init.method ?? "GET"} ${path} failed (${response.status}): ${errorText}`),
+        { status: response.status }
+      );
     }
 
     if (response.status === 204) return null;
@@ -275,16 +285,20 @@ async function readOpenPullRequests(githubClient) {
   );
 }
 
-async function replaceLabels(githubClient, pullRequestNumber, labels) {
-  await githubClient.githubRequest(
-    `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequestNumber}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({
-        labels: [...new Set(labels)].sort()
-      })
+async function updateTriageLabels(client, pull, add, remove) {
+  const path = `/repos/${client.owner}/${client.repo}/issues/${pull.number}/labels`;
+  const missing = add.filter((name) => !pull.labels.includes(name));
+  if (missing.length > 0)
+    await client.githubRequest(path, { method: "POST", body: JSON.stringify({ labels: missing }) });
+  for (const name of remove.filter((name) => pull.labels.includes(name))) {
+    try {
+      await client.githubRequest(`${path}/${encodeURIComponent(name)}`, { method: "DELETE" });
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      const current = await client.paginate(`${path}?per_page=100`);
+      if (current.some((label) => label.name === name)) throw error;
     }
-  );
+  }
 }
 
 async function addComment(githubClient, pullRequestNumber, body) {
@@ -297,57 +311,55 @@ async function addComment(githubClient, pullRequestNumber, body) {
   );
 }
 
-async function closePullRequest(githubClient, pullRequestNumber) {
-  await githubClient.githubRequest(
-    `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequestNumber}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ state: "closed" })
-    }
-  );
-}
-
-async function triagePullRequest(githubClient, pullRequest) {
-  const labelSet = new Set(pullRequest.labels);
-
-  if (pullRequest.action === "close-superseded") {
-    labelSet.delete(LABELS.automerge.name);
-    labelSet.delete(LABELS.manualReview.name);
-    labelSet.delete(LABELS.needsRebase.name);
-    labelSet.add(LABELS.superseded.name);
-    await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
-    await addComment(
+export async function triagePullRequest(githubClient, pullRequest) {
+  const { automerge, manualReview, needsRebase, superseded } = LABELS;
+  if (pullRequest.action === "superseded") {
+    await updateTriageLabels(
       githubClient,
-      pullRequest.number,
-      "Closing this Dependabot pull request because a newer update for the same dependency is already open."
+      pullRequest,
+      [manualReview.name, superseded.name],
+      [automerge.name, needsRebase.name]
     );
-    await closePullRequest(githubClient, pullRequest.number);
+    if (pullRequest.supersededBy) {
+      const marker = `<!-- beads-superseded-by:${pullRequest.supersededBy} -->`;
+      const comments = await githubClient.paginate(
+        `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequest.number}/comments?per_page=100`
+      );
+      if (
+        !comments.some(
+          (comment) =>
+            comment.user?.login === "github-actions[bot]" && comment.body?.includes(marker)
+        )
+      ) {
+        await addComment(
+          githubClient,
+          pullRequest.number,
+          `Newer update #${pullRequest.supersededBy} covers this dependency. This PR remains open for manual review.\n\n${marker}`
+        );
+      }
+    }
     return;
   }
 
   if (pullRequest.action === "automerge") {
-    labelSet.add(LABELS.automerge.name);
-    labelSet.delete(LABELS.manualReview.name);
-    labelSet.delete(LABELS.superseded.name);
-
-    if (pullRequest.mergeableState === "behind") {
-      if (!labelSet.has(LABELS.needsRebase.name)) {
-        await addComment(githubClient, pullRequest.number, "@dependabot rebase");
-      }
-      labelSet.add(LABELS.needsRebase.name);
-    } else {
-      labelSet.delete(LABELS.needsRebase.name);
+    const behind = pullRequest.mergeableState === "behind";
+    if (behind && !pullRequest.labels.includes(needsRebase.name)) {
+      await addComment(githubClient, pullRequest.number, "@dependabot rebase");
     }
-
-    await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
+    await updateTriageLabels(
+      githubClient,
+      pullRequest,
+      behind ? [automerge.name, needsRebase.name] : [automerge.name],
+      behind ? [] : [needsRebase.name]
+    );
     return;
   }
-
-  labelSet.add(LABELS.manualReview.name);
-  labelSet.delete(LABELS.automerge.name);
-  labelSet.delete(LABELS.needsRebase.name);
-  labelSet.delete(LABELS.superseded.name);
-  await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
+  await updateTriageLabels(
+    githubClient,
+    pullRequest,
+    [manualReview.name],
+    [automerge.name, needsRebase.name]
+  );
 }
 
 export async function main() {

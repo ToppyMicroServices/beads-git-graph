@@ -53,22 +53,20 @@ describe("scheduled automation metadata", () => {
     expect(dailySafeUpdatesWorkflow).toContain("label:automerge");
     expect(dailySafeUpdatesWorkflow).toContain("author:app/dependabot");
     expect(dailySafeUpdatesWorkflow).toContain("head:automation/daily-changelog");
-    expect(dailySafeUpdatesWorkflow).toContain('gh pr checks "$pr"');
-    expect(dailySafeUpdatesWorkflow).toContain('gh pr merge "$pr"');
+    expect(dailySafeUpdatesWorkflow).toContain('merge-dependabot-after-ci.mjs changelog "$pr"');
+    expect(dailySafeUpdatesWorkflow).toContain('merge-dependabot-after-ci.mjs dependabot "$pr"');
     expect(dailySafeUpdatesWorkflow).toContain("node ./scripts/daily-safe-updates.mjs");
     expect(dailySafeUpdatesScript).toContain("needs-rebase");
     expect(dailySafeUpdatesScript).toContain("manual-review");
     expect(dailySafeUpdatesScript).toContain("superseded");
   });
 
-  it("keeps the workflow-run auto-merge path repository-aware", () => {
-    expect(dependabotAutoMergeWorkflow).toContain("REPOSITORY: $" + "{{ github.repository }}");
-    expect(dependabotAutoMergeWorkflow).toContain(
-      'gh pr view "$PR_NUMBER" --repo "$REPOSITORY" --json labels'
-    );
-    expect(dependabotAutoMergeWorkflow).toContain(
-      'gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --squash --delete-branch'
-    );
+  it("uses trusted workflow code and delegates eligibility labels to daily triage", () => {
+    expect(dependabotAutoMergeWorkflow).not.toContain("pull_request_target:");
+    expect(dependabotAutoMergeWorkflow).toContain('workflows: ["CI"]');
+    expect(dependabotAutoMergeWorkflow).toContain("ref: $" + "{{ github.sha }}");
+    expect(dependabotAutoMergeWorkflow).toContain("persist-credentials: false");
+    expect(dependabotAutoMergeWorkflow).toContain("node ./scripts/merge-dependabot-after-ci.mjs");
   });
 
   it("keeps CodeQL on a weekly security cadence", () => {

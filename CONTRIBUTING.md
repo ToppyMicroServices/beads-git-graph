@@ -67,3 +67,9 @@ repository Actions secret `DEPENDABOT_ALERTS_TOKEN` with read-only Dependabot
 alerts access to this repository. Only Dependabot reads use this credential.
 The public issue links authorized readers to the alert details. A failed feed
 keeps the issue open and marks the maintenance run incomplete.
+
+The scheduled safe-update sweep owns Dependabot labels. After successful PR CI,
+the merge job rechecks eligibility and the tested head against the current base.
+If the ancestry check finds an updated base or GitHub rejects a concurrent base
+change, the merge is deferred to a subsequent sweep.
+Superseded updates remain open for manual review, with a link to the newer PR.

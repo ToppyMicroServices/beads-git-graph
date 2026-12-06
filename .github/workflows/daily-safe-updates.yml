@@ -5,11 +5,16 @@ on:
     - cron: "50 1 * * *"
   workflow_dispatch:
 
+concurrency:
+  group: daily-safe-updates
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   merge-safe-updates:
+    if: ${{ github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,20 +47,7 @@ jobs:
             exit 0
           fi
 
-          merge_state="$(gh pr view "$pr" --repo "$REPOSITORY" --json mergeStateStatus,isDraft --jq 'if .isDraft then "DRAFT" else .mergeStateStatus end')"
-          echo "Daily changelog PR #$pr merge state: $merge_state"
-
-          if [ "$merge_state" = "DRAFT" ] || [ "$merge_state" = "BEHIND" ]; then
-            echo "Skipping #$pr until it is merge-ready"
-            exit 0
-          fi
-
-          if ! gh pr checks "$pr" --repo "$REPOSITORY" --required >/dev/null 2>&1; then
-            echo "Skipping #$pr because required checks are not green yet"
-            exit 0
-          fi
-
-          gh pr merge "$pr" --repo "$REPOSITORY" --squash --delete-branch
+          node ./scripts/merge-dependabot-after-ci.mjs changelog "$pr"
 
       - name: Merge labeled Dependabot updates that are ready
         env:
@@ -74,23 +66,5 @@ jobs:
               continue
             fi
 
-            merge_state="$(gh pr view "$pr" --repo "$REPOSITORY" --json mergeStateStatus,isDraft --jq 'if .isDraft then "DRAFT" else .mergeStateStatus end')"
-            echo "PR #$pr merge state: $merge_state"
-
-            if [ "$merge_state" = "DRAFT" ]; then
-              echo "Skipping #$pr because it is a draft PR"
-              continue
-            fi
-
-            if [ "$merge_state" = "BEHIND" ]; then
-              echo "Skipping #$pr because it is waiting on a Dependabot rebase"
-              continue
-            fi
-
-            if ! gh pr checks "$pr" --repo "$REPOSITORY" --required >/dev/null 2>&1; then
-              echo "Skipping #$pr because required checks are not green yet"
-              continue
-            fi
-
-            gh pr merge "$pr" --repo "$REPOSITORY" --squash --delete-branch
+            node ./scripts/merge-dependabot-after-ci.mjs dependabot "$pr"
           done <<<"$prs"
