@@ -102,7 +102,7 @@ export function planDependabotTriage(pullRequests) {
       dependency: classifyDependabotUpdate(pullRequest.title)
     }));
 
-  const supersededPullRequestNumbers = new Set();
+  const supersededBy = new Map();
   const pullRequestsByDependency = new Map();
 
   for (const pullRequest of dependabotPullRequests) {
@@ -122,11 +122,11 @@ export function planDependabotTriage(pullRequests) {
         const versionComparison = compareSemverDesc(leftVersion, rightVersion);
         if (versionComparison !== 0) return versionComparison;
       }
-      return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
+      return right.number - left.number;
     });
 
     for (const pullRequest of rankedPullRequests.slice(1)) {
-      supersededPullRequestNumbers.add(pullRequest.number);
+      supersededBy.set(pullRequest.number, rankedPullRequests[0].number);
     }
   }
 
@@ -140,15 +140,22 @@ export function planDependabotTriage(pullRequests) {
     }
 
     const dependency = classifyDependabotUpdate(pullRequest.title);
-    if (supersededPullRequestNumbers.has(pullRequest.number)) {
+    if (
+      supersededBy.has(pullRequest.number) ||
+      pullRequest.labels.includes(LABELS.superseded.name)
+    ) {
       return {
         ...pullRequest,
         dependency: dependency,
-        action: "close-superseded"
+        action: "superseded",
+        supersededBy: supersededBy.get(pullRequest.number)
       };
     }
 
-    if (dependency.dependencyName === "@types/vscode") {
+    if (
+      dependency.dependencyName === "@types/vscode" ||
+      pullRequest.labels.includes(LABELS.manualReview.name)
+    ) {
       return {
         ...pullRequest,
         dependency: dependency,
@@ -297,31 +304,38 @@ async function addComment(githubClient, pullRequestNumber, body) {
   );
 }
 
-async function closePullRequest(githubClient, pullRequestNumber) {
-  await githubClient.githubRequest(
-    `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequestNumber}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ state: "closed" })
-    }
-  );
-}
-
-async function triagePullRequest(githubClient, pullRequest) {
+export async function triagePullRequest(githubClient, pullRequest) {
   const labelSet = new Set(pullRequest.labels);
 
-  if (pullRequest.action === "close-superseded") {
+  if (pullRequest.action === "superseded") {
     labelSet.delete(LABELS.automerge.name);
-    labelSet.delete(LABELS.manualReview.name);
     labelSet.delete(LABELS.needsRebase.name);
+    labelSet.add(LABELS.manualReview.name);
     labelSet.add(LABELS.superseded.name);
-    await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
-    await addComment(
-      githubClient,
-      pullRequest.number,
-      "Closing this Dependabot pull request because a newer update for the same dependency is already open."
-    );
-    await closePullRequest(githubClient, pullRequest.number);
+    if (
+      pullRequest.labels.length !== labelSet.size ||
+      pullRequest.labels.some((name) => !labelSet.has(name))
+    ) {
+      await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
+    }
+    if (pullRequest.supersededBy) {
+      const marker = `<!-- beads-superseded-by:${pullRequest.supersededBy} -->`;
+      const comments = await githubClient.paginate(
+        `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequest.number}/comments?per_page=100`
+      );
+      if (
+        !comments.some(
+          (comment) =>
+            comment.user?.login === "github-actions[bot]" && comment.body?.includes(marker)
+        )
+      ) {
+        await addComment(
+          githubClient,
+          pullRequest.number,
+          `Newer update #${pullRequest.supersededBy} covers this dependency. This PR remains open for manual review.\n\n${marker}`
+        );
+      }
+    }
     return;
   }
 

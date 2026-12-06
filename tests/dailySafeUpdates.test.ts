@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   classifyDependabotUpdate,
   parseDependabotTitle,
-  planDependabotTriage
+  planDependabotTriage,
+  triagePullRequest
 } from "../scripts/daily-safe-updates.mjs";
 
 describe("daily safe update triage", () => {
@@ -29,7 +30,7 @@ describe("daily safe update triage", () => {
     );
   });
 
-  it("keeps the newest duplicate Dependabot PR and closes older ones", () => {
+  it("references the newest duplicate and leaves older PRs for manual review", () => {
     const triagePlan = planDependabotTriage([
       {
         number: 1,
@@ -54,13 +55,43 @@ describe("daily safe update triage", () => {
       }
     ]);
 
-    expect(triagePlan.find((pullRequest) => pullRequest.number === 1)?.action).toBe(
-      "close-superseded"
-    );
+    expect(triagePlan.find((pullRequest) => pullRequest.number === 1)?.action).toBe("superseded");
     expect(triagePlan.find((pullRequest) => pullRequest.number === 2)?.action).toBe("automerge");
     expect(triagePlan.find((pullRequest) => pullRequest.number === 3)?.action).toBe(
       "manual-review"
     );
+  });
+
+  it("leaves superseded PRs open and posts one reference across repeated sweeps", async () => {
+    const pull = {
+      number: 4,
+      title: "build(deps): bump foo from 1.0.0 to 1.0.1",
+      author: "dependabot[bot]",
+      updatedAt: "2026-11-01T00:00:00Z",
+      labels: ["automerge"]
+    };
+    let labels = [...pull.labels];
+    const comments: { user: { login: string }; body: string }[] = [];
+    const client = {
+      owner: "o",
+      repo: "r",
+      paginate: async () => comments,
+      githubRequest: async (path: string, init: { method: string; body: string }) => {
+        const data = JSON.parse(init.body);
+        if (path === "/repos/o/r/issues/4" && init.method === "PATCH") {
+          expect(Object.keys(data)).toEqual(["labels"]);
+          labels = data.labels;
+        } else if (path === "/repos/o/r/issues/4/comments" && init.method === "POST") {
+          comments.push({ user: { login: "github-actions[bot]" }, body: data.body });
+        } else throw new Error("Unexpected mutation");
+      }
+    };
+    await triagePullRequest(client, { ...pull, action: "superseded", supersededBy: 5 });
+    await triagePullRequest(client, { ...pull, labels, action: "superseded", supersededBy: 5 });
+    expect(labels).toEqual(["manual-review", "superseded"]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0].body).toContain("#5");
+    expect(planDependabotTriage([{ ...pull, labels }])[0].action).toBe("superseded");
   });
 
   it("keeps @types/vscode bumps in manual review even when semver looks safe", () => {
