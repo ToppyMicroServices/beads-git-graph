@@ -2,7 +2,7 @@
   "name": "beads-git-graph",
   "displayName": "Beads Git Graph",
   "version": "0.9.2",
-  "description": "Local tasks, dependencies, AI work, and Git history for VS Code. Beads is optional.",
+  "description": "Track local tasks and see what's ready in a dependency graph. Explore Git history or review AI-generated edits when you need them.",
   "categories": [
     "Other",
     "SCM Providers",
