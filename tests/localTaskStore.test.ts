@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -5,6 +6,8 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildAgentBeadUpdateArgs } from "../src/agentBeadUpdate";
+import { runReadinessGuardedStart } from "../src/agentStartGuard";
+import { claimArgs, ExecutionClaim, releaseClaimArgs } from "../src/agentTaskClaim";
 import { LocalTaskStore } from "../src/localTaskStore";
 import { type PlanDraft } from "../src/planDraft";
 import { executePlanImport, projectPlanDraftMutations } from "../src/planImport";
@@ -45,6 +48,72 @@ afterEach(async () => {
 });
 
 describe("local tasks without a Beads installation", () => {
+  it("allows only the winning window to generate or write, including after a stale release", async () => {
+    const directory = await workspace();
+    const windows = [new LocalTaskStore(directory), new LocalTaskStore(directory)];
+    const id = await create(windows[0], "shared task");
+    const generate = vi.fn(async () => "candidate");
+    const publish = vi.fn(async () => "applied");
+    const owners = windows.map(() => `beads-git-graph-${randomUUID()}`);
+    let arrivals = 0;
+    let proceed!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
+    const outcomes = await Promise.allSettled(
+      windows.map((store, index) =>
+        runReadinessGuardedStart({
+          issueId: id,
+          queryDependencyIds: async () => [],
+          queryReadyItemIds: async () => new Set([id]),
+          preflight: async () => {
+            if (++arrivals === 2) proceed();
+            await barrier;
+          },
+          acquire: async () => {
+            await store.execute(claimArgs(id, owners[index]));
+            return [];
+          },
+          prepare: generate,
+          mutateAndLaunch: publish
+        })
+      )
+    );
+    expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const winner = outcomes.findIndex((result) => result.status === "fulfilled");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    await expect(
+      windows[1 - winner].execute(releaseClaimArgs(id, owners[1 - winner]))
+    ).rejects.toThrow("changed owner");
+    expect((await windows[0].list())[0].assignee).toBe(owners[winner]);
+    await windows[winner].execute(releaseClaimArgs(id, owners[winner]));
+    expect(await ready(windows[0])).toEqual([id]);
+  });
+
+  it("keeps a partly applied task claimed until its inspected owner explicitly releases it", async () => {
+    const store = new LocalTaskStore(await workspace());
+    const id = await create(store, "partial edit");
+    const actor = `beads-git-graph-${randomUUID()}`;
+    const claim = new ExecutionClaim(id, actor, (args) => store.execute(args));
+    await claim.acquire();
+    await expect(
+      claim.rollback({
+        rollback: async () => {
+          throw new Error("edited by another writer");
+        }
+      })
+    ).rejects.toThrow("another writer");
+    await claim.releaseIfOwned();
+    expect((await store.list())[0]).toMatchObject({ status: "in_progress", assignee: actor });
+    await expect(store.execute(claimArgs(id, `beads-git-graph-${randomUUID()}`))).rejects.toThrow();
+    await store.execute(releaseClaimArgs(id, actor));
+    expect(await ready(store)).toEqual([id]);
+    await store.execute(["close", id]);
+    await expect(store.execute(claimArgs(id, actor))).rejects.toThrow();
+    expect((await store.list())[0].status).toBe("closed");
+  });
+
   it("preserves dispatch intent in local task metadata after reopening", async () => {
     const directory = await workspace();
     const store = new LocalTaskStore(directory);

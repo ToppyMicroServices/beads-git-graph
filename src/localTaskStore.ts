@@ -468,6 +468,8 @@ export class LocalTaskStore {
         new Set([
           "--status",
           "--assignee",
+          "--if-assignee",
+          "--if-status",
           "--append-notes",
           "--acceptance",
           "--set-metadata",
@@ -478,6 +480,23 @@ export class LocalTaskStore {
       if (flags.length === 0) throw new Error("A local task update must contain fields.");
       return this.mutate((document) => {
         const task = requireTask(document.tasks, rest[0]);
+        const fields = new Map(flags);
+        if (
+          fields.get("--if-status") === "open" &&
+          fields.get("--status") === "in_progress" &&
+          !readyIds(document.tasks).has(task.id)
+        ) {
+          throw new Error(
+            `Cannot claim ${task.id}: status ${task.status}, owner ${task.assignee || "unassigned"}. Refresh Tasks.`
+          );
+        }
+        for (const [key, value] of flags) {
+          if (
+            (key === "--if-assignee" && task.assignee !== value) ||
+            (key === "--if-status" && task.status !== value)
+          )
+            throw new Error(`Task ${task.id} changed owner or status; refresh before retrying.`);
+        }
         for (const [key, value] of flags) {
           if (key === "--status") {
             if (!STATUSES.has(value)) throw new Error("Invalid local task status.");

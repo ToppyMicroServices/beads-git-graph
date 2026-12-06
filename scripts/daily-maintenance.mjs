@@ -1,238 +1,101 @@
-import {
-  buildDailyMaintenanceBody,
-  hasActionableDailyMaintenance
-} from "./daily-maintenance-report.mjs";
+import { buildDailyMaintenanceBody, collectCount, feeds } from "./daily-maintenance-report.mjs";
 import { buildGitHubApiUrl, resolveGitHubNextPath } from "./github-api-utils.mjs";
 
-const ISSUE_TITLE = "Daily GitHub Maintenance";
-const ISSUE_LABEL = "daily-update";
-const API_VERSION = "2022-11-28";
-
-function requireEnv(name) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
-
-const token = requireEnv("GITHUB_TOKEN");
-const repository = requireEnv("GITHUB_REPOSITORY");
-const [owner, repo] = repository.split("/");
+const repository = process.env.GITHUB_REPOSITORY;
+const token = process.env.GITHUB_TOKEN;
+if (!repository || !token) throw new Error("Missing repository or GitHub token");
 const apiUrl = process.env.GITHUB_API_URL ?? "https://api.github.com";
-const generatedAt = new Date().toISOString();
+const root = `/repos/${repository}`;
+const issueTitle = "Daily GitHub Maintenance";
+const label = "daily-update";
 
-async function githubRequest(path, init = {}) {
+async function request(path, options = {}, readToken = token) {
   const response = await fetch(buildGitHubApiUrl(apiUrl, path), {
-    ...init,
+    ...options,
+    redirect: "error",
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": API_VERSION,
-      ...init.headers
+      Authorization: `Bearer ${readToken}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json"
     }
   });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`${init.method ?? "GET"} ${path} failed (${response.status}): ${errorText}`);
-  }
-
-  if (response.status === 204) return null;
-  return response.json();
-}
-
-async function paginate(path, readToken = token) {
-  const results = [];
-  let nextPath = path;
-
-  while (nextPath !== null) {
-    const response = await fetch(buildGitHubApiUrl(apiUrl, nextPath), {
-      redirect: "error",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${readToken}`,
-        "X-GitHub-Api-Version": API_VERSION
-      }
+  if (!response.ok)
+    throw Object.assign(new Error(`GitHub request failed (HTTP ${response.status})`), {
+      httpStatus: response.status
     });
+  return response;
+}
 
-    if (!response.ok) {
-      throw new Error(`GET ${nextPath} failed (${response.status})`);
+async function page(path, readToken = token) {
+  const response = await request(path, {}, readToken);
+  const nextLink = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1];
+  return {
+    items: await response.json(),
+    next: nextLink ? resolveGitHubNextPath(apiUrl, nextLink) : null
+  };
+}
+
+async function findReport() {
+  let path = `${root}/issues?state=all&labels=${label}&per_page=100`;
+  while (path) {
+    const result = await page(path);
+    const issue = result.items.find(
+      (item) =>
+        !item.pull_request &&
+        item.title === issueTitle &&
+        item.user?.login === "github-actions[bot]"
+    );
+    if (issue) return issue;
+    path = result.next;
+  }
+  return null;
+}
+
+const generatedAt = new Date().toISOString();
+const previous = await findReport();
+const results = {};
+await Promise.all(
+  feeds.map(async (feed) => {
+    const auth = feed.key === "dependabot" ? process.env.DEPENDABOT_ALERTS_TOKEN || token : token;
+    try {
+      const first = `${root}/${feed.api}?state=open&per_page=100`;
+      results[feed.key] = {
+        count: await collectCount((next) => {
+          if (next && next.split("?")[0] !== first.split("?")[0])
+            throw new Error("Unexpected feed pagination path");
+          return page(next ?? first, auth);
+        })
+      };
+    } catch (error) {
+      results[feed.key] = { httpStatus: error.httpStatus, partial: error.partial };
     }
-
-    const page = await response.json();
-    results.push(...page);
-
-    const linkHeader = response.headers.get("link") ?? "";
-    const nextMatch = linkHeader.match(/<([^>]+)>; rel="next"/);
-    nextPath = nextMatch === null ? null : resolveGitHubNextPath(apiUrl, nextMatch[1]);
-  }
-
-  return results;
-}
-
-function compareByDateAsc(a, b, key) {
-  return new Date(a[key]).getTime() - new Date(b[key]).getTime();
-}
-
-function severityRank(severity) {
-  switch ((severity ?? "").toLowerCase()) {
-    case "critical":
-      return 0;
-    case "high":
-      return 1;
-    case "medium":
-      return 2;
-    case "low":
-      return 3;
-    default:
-      return 4;
-  }
-}
-
-async function readOpenPullRequests() {
-  const pullRequests = await paginate(`/repos/${owner}/${repo}/pulls?state=open&per_page=100`);
-  return pullRequests
-    .map((pullRequest) => ({
-      number: pullRequest.number,
-      title: pullRequest.title,
-      url: pullRequest.html_url,
-      author: pullRequest.user?.login ?? "unknown",
-      updatedAt: pullRequest.updated_at
-    }))
-    .sort((a, b) => compareByDateAsc(a, b, "updatedAt"));
-}
-
-async function readCodeScanningAlerts() {
-  const alerts = await paginate(
-    `/repos/${owner}/${repo}/code-scanning/alerts?state=open&per_page=100`
-  );
-  return alerts
-    .map((alert) => ({
-      number: alert.number,
-      title: alert.rule?.description ?? alert.rule?.id ?? "Code scanning alert",
-      url: alert.html_url,
-      severity: alert.rule?.severity ?? alert.most_recent_instance?.severity ?? "unknown",
-      tool: alert.tool?.name ?? alert.most_recent_instance?.analysis_key ?? "unknown tool"
-    }))
-    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
-}
-
-async function readDependabotAlerts() {
-  const alerts = await paginate(
-    `/repos/${owner}/${repo}/dependabot/alerts?state=open&per_page=100`,
-    process.env.DEPENDABOT_ALERTS_TOKEN || token
-  );
-  return alerts.length;
-}
-
-async function ensureLabelExists() {
+  })
+);
+const body = buildDailyMaintenanceBody(repository, generatedAt, results, previous?.body);
+if (previous) {
+  await request(`${root}/issues/${previous.number}`, {
+    method: "PATCH",
+    body: JSON.stringify({ body })
+  });
+} else {
   try {
-    await githubRequest(`/repos/${owner}/${repo}/labels`, {
+    await request(`${root}/labels`, {
       method: "POST",
       body: JSON.stringify({
-        name: ISSUE_LABEL,
+        name: label,
         color: "1D76DB",
-        description: "Daily GitHub PR and security maintenance summary"
+        description: "Daily GitHub maintenance summary"
       })
     });
   } catch (error) {
-    if (!String(error.message).includes("(422)")) {
-      throw error;
-    }
+    if (error.httpStatus !== 422) throw error;
+    await request(`${root}/labels/${label}`);
   }
-}
-
-async function findDailyMaintenanceIssue() {
-  const issues = await paginate(
-    `/repos/${owner}/${repo}/issues?state=all&labels=${ISSUE_LABEL}&per_page=100`
-  );
-  return issues.find((issue) => !issue.pull_request && issue.title === ISSUE_TITLE) ?? null;
-}
-
-async function upsertDailyIssue(body, existingIssue) {
-  if (existingIssue === null) {
-    return githubRequest(`/repos/${owner}/${repo}/issues`, {
-      method: "POST",
-      body: JSON.stringify({
-        title: ISSUE_TITLE,
-        body: body,
-        labels: [ISSUE_LABEL]
-      })
-    });
-  }
-
-  return githubRequest(`/repos/${owner}/${repo}/issues/${existingIssue.number}`, {
-    method: "PATCH",
-    body: JSON.stringify({
-      title: ISSUE_TITLE,
-      body: body,
-      state: "open",
-      labels: [ISSUE_LABEL]
-    })
-  });
-}
-
-async function closeDailyIssue(existingIssue, body) {
-  if (existingIssue === null || existingIssue.state === "closed") {
-    return;
-  }
-
-  await githubRequest(`/repos/${owner}/${repo}/issues/${existingIssue.number}/comments`, {
+  await request(`${root}/issues`, {
     method: "POST",
-    body: JSON.stringify({
-      body: `No open PR or security backlog detected on ${generatedAt}. Closing this issue.`
-    })
-  });
-  await githubRequest(`/repos/${owner}/${repo}/issues/${existingIssue.number}`, {
-    method: "PATCH",
-    body: JSON.stringify({
-      state: "closed",
-      body: body
-    })
+    body: JSON.stringify({ title: issueTitle, body, labels: [label] })
   });
 }
-
-async function main() {
-  const fetchErrors = [];
-  const [pullRequests, codeScanningAlerts, dependabotAlertCount] = await Promise.all([
-    readOpenPullRequests().catch((error) => {
-      fetchErrors.push(`Pull requests: ${error.message}`);
-      return null;
-    }),
-    readCodeScanningAlerts().catch((error) => {
-      fetchErrors.push(`Code scanning alerts: ${error.message}`);
-      return null;
-    }),
-    readDependabotAlerts().catch((error) => {
-      fetchErrors.push(`Dependabot alerts: ${error.message}`);
-      return null;
-    })
-  ]);
-
-  await ensureLabelExists();
-
-  const report = {
-    repository: repository,
-    generatedAt: generatedAt,
-    pullRequests: pullRequests,
-    codeScanningAlerts: codeScanningAlerts,
-    dependabotAlertCount: dependabotAlertCount,
-    fetchErrors: fetchErrors
-  };
-  const body = buildDailyMaintenanceBody(report);
-  const existingIssue = await findDailyMaintenanceIssue();
-
-  if (hasActionableDailyMaintenance(report)) {
-    await upsertDailyIssue(body, existingIssue);
-    if (fetchErrors.length > 0) {
-      throw new Error(
-        "Maintenance issue updated with incomplete GitHub data. See its Fetch Errors section."
-      );
-    }
-  } else {
-    await closeDailyIssue(existingIssue, body);
-  }
-}
-
-await main();
+if (feeds.some((feed) => results[feed.key].count === undefined))
+  throw new Error("The maintenance report was updated with unavailable sources.");

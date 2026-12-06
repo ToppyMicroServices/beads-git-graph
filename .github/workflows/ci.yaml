@@ -82,6 +82,12 @@ jobs:
       - name: Build VSIX
         run: pnpm run package
 
+      - name: Test keyboard dependency routes in Chromium
+        env:
+          BEADS_ROUTE_SMOKE: "1"
+          CHROMIUM_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: pnpm run test:browser
+
   cross-platform-smoke:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_cross_platform == true }}
     runs-on: ${{ matrix.os }}

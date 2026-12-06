@@ -1,77 +1,56 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildDailyMaintenanceBody,
-  hasActionableDailyMaintenance
-} from "../scripts/daily-maintenance-report.mjs";
+import { buildDailyMaintenanceBody, collectCount } from "../scripts/daily-maintenance-report.mjs";
 
-describe("daily maintenance report", () => {
-  it("treats open pull requests and alerts as actionable", () => {
-    expect(
-      hasActionableDailyMaintenance({
-        pullRequests: [{ number: 1 }],
-        codeScanningAlerts: [],
-        dependabotAlertCount: 0,
-        fetchErrors: []
-      })
-    ).toBe(true);
-
-    expect(
-      hasActionableDailyMaintenance({
-        pullRequests: [],
-        codeScanningAlerts: [],
-        dependabotAlertCount: 0,
-        fetchErrors: []
-      })
-    ).toBe(false);
-  });
-
-  it("keeps an incomplete report actionable and distinguishes it from zero alerts", () => {
-    const report = {
-      repository: "example/project",
-      generatedAt: "2026-03-21T00:15:00.000Z",
-      pullRequests: [],
-      codeScanningAlerts: [],
-      dependabotAlertCount: null,
-      fetchErrors: ["Dependabot alerts: 403"]
+describe("public maintenance report", () => {
+  const earlier = "2026-12-05T10:40:48.795Z";
+  const now = "2026-12-06T10:40:48.795Z";
+  it("publishes only counts and canonical links, including verified empty feeds", () => {
+    const data = {
+      pulls: { count: 2, title: "PRIVATE-PR-TITLE" },
+      "code-scanning": { count: 1, title: "PRIVATE-RULE" },
+      dependabot: { count: 0 }
     };
-    expect(hasActionableDailyMaintenance(report)).toBe(true);
-    expect(buildDailyMaintenanceBody(report)).toContain("## Open Dependabot Alerts (unavailable)");
+    const text = buildDailyMaintenanceBody("owner/repo", now, data);
+    expect(text).toContain(`| Dependabot | Available | 0 | ${now} |`);
+    expect(text).toContain("https://github.com/owner/repo/security/code-scanning");
+    expect(text).not.toContain("PRIVATE");
   });
-
-  it("renders a readable markdown summary", () => {
-    const body = buildDailyMaintenanceBody({
-      repository: "ToppyMicroServices/beads-git-graph",
-      generatedAt: "2026-03-21T00:15:00.000Z",
-      pullRequests: [
-        {
-          number: 12,
-          title: "Bump dependency",
-          url: "https://example.com/pr/12",
-          author: "dependabot[bot]",
-          updatedAt: "2026-03-19T00:15:00.000Z"
-        }
-      ],
-      codeScanningAlerts: [
-        {
-          number: 7,
-          title: "Command injection",
-          url: "https://example.com/code-scanning/7",
-          severity: "high",
-          tool: "CodeQL"
-        }
-      ],
-      dependabotAlertCount: 1,
-      fetchErrors: ["Dependabot alerts: forbidden"]
+  it("retains the last success for failed feeds without echoing previous detail or exception bodies", () => {
+    const previous =
+      buildDailyMaintenanceBody("owner/repo", earlier, {
+        pulls: { count: 1 },
+        "code-scanning": { count: 1 },
+        dependabot: { count: 2 }
+      }) + "\nPRIVATE";
+    const text = buildDailyMaintenanceBody(
+      "owner/repo",
+      now,
+      {
+        pulls: { count: 0 },
+        "code-scanning": { partial: true, httpStatus: 403 },
+        dependabot: { httpStatus: 403, message: "PRIVATE" }
+      },
+      previous
+    );
+    expect(text).toContain(`| Code scanning | Incomplete pagination (HTTP 403) | — | ${earlier} |`);
+    expect(text).toContain(`| Dependabot | Unavailable (HTTP 403) | — | ${earlier} |`);
+    expect(text).not.toContain("PRIVATE");
+  });
+  it("counts all pages and rejects a partial or malformed second page", async () => {
+    expect(
+      await collectCount(async (next: string) =>
+        next ? { items: [{}], next: null } : { items: [{}, {}], next: "next" }
+      )
+    ).toBe(3);
+    await expect(
+      collectCount(async (next: string) => {
+        if (next) throw Object.assign(new Error("private response"), { httpStatus: 403 });
+        return { items: [{}], next: "next" };
+      })
+    ).rejects.toMatchObject({ partial: true, httpStatus: 403 });
+    await expect(collectCount(async () => ({ items: {}, next: null }))).rejects.toMatchObject({
+      partial: false
     });
-
-    expect(body).toContain("# Daily GitHub Maintenance");
-    expect(body).toContain("## Open Pull Requests (1)");
-    expect(body).toContain("[#12](https://example.com/pr/12) Bump dependency");
-    expect(body).toContain("## Open Code Scanning Alerts (1)");
-    expect(body).toContain("Command injection — HIGH — CodeQL");
-    expect(body).toContain("## Open Dependabot Alerts (1)");
-    expect(body).toContain("/security/dependabot");
-    expect(body).toContain("## Fetch Errors (1)");
   });
 });

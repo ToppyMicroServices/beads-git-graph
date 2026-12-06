@@ -31,6 +31,7 @@ import {
 } from "./agentProviderClient";
 import { revalidateExecutionTargets } from "./agentReadiness";
 import { runReadinessGuardedStart } from "./agentStartGuard";
+import { ExecutionClaim, readOwnedDependencies, releaseClaimArgs } from "./agentTaskClaim";
 import { buildAgentWorkPrompt } from "./agentWorkPrompt";
 import {
   type AgentTaskExecutionSpec,
@@ -90,6 +91,7 @@ import { runBoundedProcess } from "./boundedProcess";
 import { BranchSwitchSyncCoordinator } from "./branchSwitchSync";
 import { checkExecutable } from "./commandAvailability";
 import { getConfig } from "./config";
+import type { DirtyEditorRegistry } from "./dirtyEditorRegistry";
 import { GitGraphView } from "./gitGraphView";
 import { LocalTaskStore } from "./localTaskStore";
 import { parsePlanDraft } from "./planDraft";
@@ -246,7 +248,8 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   constructor(
     extensionUri: vscode.Uri,
     credentialStore: AgentCredentialStore,
-    artifactStore: AgentArtifactStore
+    artifactStore: AgentArtifactStore,
+    private readonly dirtyEditors?: DirtyEditorRegistry
   ) {
     this.extensionUri = extensionUri;
     this.credentialStore = credentialStore;
@@ -1591,10 +1594,50 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     phase: (value: AgentExecutionPhase) => void
   ) {
     let preparedForFinalization: PreparedAgentExecution | undefined;
+    const actor = `beads-git-graph-${randomUUID()}`;
+    const command = (args: string[]) => this.runTaskCommand(args, values.workspacePath);
+    const claim = new ExecutionClaim(values.issueId, actor, command);
+    const readClaim = () =>
+      readOwnedDependencies(values.issueId, actor, (ids) =>
+        this.loadBdShowItems(ids, values.workspacePath)
+      );
+    const releaseIfOwned = async () => {
+      try {
+        await claim.releaseIfOwned();
+      } catch {
+        vscode.window.showWarningMessage(
+          `Could not release this run's claim on ${values.issueId}. Refresh Tasks and inspect its current owner before retrying.`
+        );
+      }
+    };
     return runReadinessGuardedStart<PreparedAgentExecution, AssignAgentOpenResult>({
       issueId: values.issueId,
-      queryReadyItemIds: () => this.queryReadyItemIds(values.workspacePath),
+      queryReadyItemIds: () =>
+        claim.owned
+          ? Promise.resolve(new Set([values.issueId]))
+          : this.queryReadyItemIds(values.workspacePath),
+      acquire: async () => {
+        if (values.signal?.aborted)
+          throw new AgentProviderError("cancelled", "The AI task was cancelled.");
+        if (!(await this.isLocalTaskWorkspace(values.workspacePath))) {
+          const help = await command(["update", "--help"]);
+          if (!["--if-assignee", "--if-status"].every((flag) => help.includes(flag))) {
+            throw new Error(
+              "Update the Beads CLI to a version supporting atomic claims and guarded updates before starting an agent."
+            );
+          }
+        }
+        try {
+          await claim.acquire();
+        } catch (error) {
+          throw new Error(
+            `Could not claim ${values.issueId}. Refresh the Tasks view to check its owner and readiness. ${error instanceof Error ? error.message : ""}`
+          );
+        }
+        return readClaim();
+      },
       queryDependencyIds: async () => {
+        if (claim.owned) return readClaim();
         const dependencies = await this.queryDependencyIdsForStart(
           [values.issueId],
           values.workspacePath
@@ -1623,6 +1666,7 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           await this.queryAgentTaskExecutionSpec(values.issueId, values.workspacePath)
         );
         const target = await readAgentWorkspaceTarget(values.workspacePath, task.outputPath);
+        this.dirtyEditors?.assertWritable(target.absolutePath);
         assertAgentTargetHasNoUnsavedChanges(
           target.absolutePath,
           vscode.workspace.textDocuments.filter((document) => document.uri.scheme === "file")
@@ -1735,15 +1779,8 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
               `The proposed edit for ${values.issueId} was preserved because the run was cancelled during review; no workspace file or task state was changed.`
             );
           }
-          const dependenciesAfterReview =
-            (await this.queryDependencyIdsForStart([values.issueId], values.workspacePath)).get(
-              values.issueId
-            ) ?? [];
-          const readyAfterReview = await this.queryReadyItemIds(values.workspacePath);
-          if (
-            !readyAfterReview.has(values.issueId) ||
-            !this.haveSameDependencyIds(dependencyIds, dependenciesAfterReview)
-          ) {
+          const dependenciesAfterReview = await readClaim();
+          if (!this.haveSameDependencyIds(dependencyIds, dependenciesAfterReview)) {
             throw new AgentProviderError(
               "cancelled",
               `The proposed edit for ${values.issueId} was preserved because readiness or dependencies changed during human review; no workspace file or task state was changed.`
@@ -1758,13 +1795,15 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
               prepared.outputPath,
               prepared.content,
               prepared.targetSnapshot,
-              () =>
+              () => {
+                this.dirtyEditors?.assertWritable(prepared.targetSnapshot.absolutePath);
                 assertAgentTargetHasNoUnsavedChanges(
                   prepared.targetSnapshot.absolutePath,
                   vscode.workspace.textDocuments.filter(
                     (document) => document.uri.scheme === "file"
                   )
-                )
+                );
+              }
             );
           } catch (error) {
             await this.openAgentResponseArtifact(prepared.artifact);
@@ -1805,18 +1844,20 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
               buildAgentBeadUpdateArgs({
                 issueId: values.issueId,
                 assignee: agent,
+                expectedOwner: actor,
                 notes,
                 metadata
               }),
               values.workspacePath
             );
+            claim.retainForHandoff();
             beadUpdated = true;
             await this.flushTaskWorkspace(values.workspacePath);
           } catch (error) {
             let rollbackProblem: string | undefined;
             if (!beadUpdated) {
               try {
-                await applied.rollback();
+                await claim.rollback(applied);
               } catch (rollbackError) {
                 rollbackProblem =
                   rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
@@ -1828,7 +1869,7 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
               beadUpdated
                 ? `Applied ${prepared.outputPath} and updated task state, but its flush failed. The audit artifact was opened. ${message}`
                 : rollbackProblem !== undefined
-                  ? `The task update failed, and ${prepared.outputPath} could not be rolled back. The audit artifact was opened for manual recovery. ${rollbackProblem} ${message}`
+                  ? `The task update failed, and ${prepared.outputPath} could not be rolled back. This run retains its claim. Inspect the file and audit artifact before releasing the task. ${rollbackProblem} ${message}`
                   : `The task update failed, so ${prepared.outputPath} was rolled back. The audit artifact was opened. ${message}`
             );
           }
@@ -1858,11 +1899,13 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           buildAgentBeadUpdateArgs({
             issueId: values.issueId,
             assignee: values.model,
+            expectedOwner: actor,
             notes,
             metadata
           }),
           values.workspacePath
         );
+        claim.retainForHandoff();
         await this.flushTaskWorkspace(values.workspacePath);
 
         phase("opening-session");
@@ -1873,7 +1916,7 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           dependencyIds
         });
       }
-    });
+    }).finally(releaseIfOwned);
   }
 
   private async startParallelBeads(
@@ -3493,6 +3536,9 @@ A provider can write only its declared relative target after its model content c
     if (!task) throw new Error("The task no longer exists. Refresh the Tasks view.");
     const selection = await vscode.window.showQuickPick(
       [
+        ...(task.status === "in_progress" && /^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee)
+          ? [{ label: "Recover abandoned execution claim", field: "recoverClaim" }]
+          : []),
         { label: "Title", field: "title" },
         { label: "Status", field: "status" },
         { label: "Dependencies", field: "dependencyIds" },
@@ -3504,6 +3550,22 @@ A provider can write only its declared relative target after its model content c
       { title: `Edit: ${task.title}`, ignoreFocusOut: true }
     );
     if (!selection) return;
+    if (selection.field === "recoverClaim") {
+      const answer = await vscode.window.showWarningMessage(
+        `Release the claim on ${task.id}?`,
+        {
+          modal: true,
+          detail: `Owner: ${task.assignee}. Verify the run has stopped and inspect the target and audit artifact before reopening this task.`
+        },
+        "Release claim"
+      );
+      if (answer === "Release claim") {
+        this.assertTrustedWorkspaceForAgentAction();
+        await this.runTaskCommand(releaseClaimArgs(task.id, task.assignee), workspacePath);
+        await this.refresh();
+      }
+      return;
+    }
     const values = {
       title: task.title,
       status: task.status,

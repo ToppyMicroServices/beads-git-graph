@@ -1,3 +1,5 @@
+import * as path from "node:path";
+
 import * as vscode from "vscode";
 
 import { AgentArtifactStore } from "./agentArtifactStore";
@@ -7,6 +9,7 @@ import { BeadsViewProvider } from "./beadsView";
 import { getConfig } from "./config";
 import { DataSource } from "./dataSource";
 import { decodeDiffDocUri, DiffDocProvider } from "./diffDocProvider";
+import { DirtyEditorRegistry } from "./dirtyEditorRegistry";
 import { ExtensionState } from "./extensionState";
 import { GitGraphView } from "./gitGraphView";
 import { RepoManager } from "./repoManager";
@@ -22,10 +25,27 @@ export function activate(context: vscode.ExtensionContext) {
     context.storageUri ?? context.globalStorageUri,
     () => getConfig().agentArtifactRetentionCount()
   );
+  const dirtyEditors = new DirtyEditorRegistry(
+    path.join(context.globalStorageUri.fsPath, "dirty-targets")
+  );
+  function track(document: vscode.TextDocument, dirty: boolean) {
+    if (document.uri.scheme === "file" && vscode.workspace.getWorkspaceFolder(document.uri)) {
+      dirtyEditors.setDirty(document.fileName, dirty);
+    }
+  }
+  for (const document of vscode.workspace.textDocuments) track(document, document.isDirty);
+  context.subscriptions.push(
+    dirtyEditors,
+    vscode.workspace.onDidChangeTextDocument(({ document }) => track(document, document.isDirty)),
+    vscode.workspace.onDidOpenTextDocument((document) => track(document, document.isDirty)),
+    vscode.workspace.onDidSaveTextDocument((document) => track(document, document.isDirty)),
+    vscode.workspace.onDidCloseTextDocument((document) => track(document, false))
+  );
   const beadsViewProvider = new BeadsViewProvider(
     context.extensionUri,
     agentCredentialStore,
-    agentArtifactStore
+    agentArtifactStore,
+    dirtyEditors
   );
   const statusBarItem = new StatusBarItem(context);
   const repoManager = new RepoManager(dataSource, extensionState, statusBarItem);

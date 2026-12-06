@@ -59,6 +59,16 @@ export interface GraphRelationPartition {
   missingIds: string[];
 }
 
+export function graphRouteNeighbors(issueId: string, edges: readonly VisibleGraphEdge[]) {
+  const prerequisites = new Set<string>();
+  const dependents = new Set<string>();
+  for (const { fromId, toId } of edges) {
+    if (toId === issueId) prerequisites.add(fromId);
+    if (fromId === issueId) dependents.add(toId);
+  }
+  return { Prerequisites: [...prerequisites].sort(), Dependents: [...dependents].sort() };
+}
+
 export function graphEdgeKey(fromId: string, toId: string) {
   return `${fromId}\0${toId}`;
 }
