@@ -9,13 +9,13 @@ const root = `/repos/${repository}`;
 const issueTitle = "Daily GitHub Maintenance";
 const label = "daily-update";
 
-async function request(path, options = {}, readToken = token) {
+async function request(path, options = {}) {
   const response = await fetch(buildGitHubApiUrl(apiUrl, path), {
     ...options,
     redirect: "error",
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${readToken}`,
+      Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json"
     }
@@ -27,8 +27,8 @@ async function request(path, options = {}, readToken = token) {
   return response;
 }
 
-async function page(path, readToken = token) {
-  const response = await request(path, {}, readToken);
+async function page(path) {
+  const response = await request(path);
   const nextLink = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1];
   return {
     items: await response.json(),
@@ -57,14 +57,13 @@ const previous = await findReport();
 const results = {};
 await Promise.all(
   feeds.map(async (feed) => {
-    const auth = feed.key === "dependabot" ? process.env.DEPENDABOT_ALERTS_TOKEN || token : token;
     try {
       const first = `${root}/${feed.api}?state=open&per_page=100`;
       results[feed.key] = {
         count: await collectCount((next) => {
           if (next && next.split("?")[0] !== first.split("?")[0])
             throw new Error("Unexpected feed pagination path");
-          return page(next ?? first, auth);
+          return page(next ?? first);
         })
       };
     } catch (error) {
@@ -72,6 +71,8 @@ await Promise.all(
     }
   })
 );
+if (Number.isSafeInteger(results.dependabot.count))
+  console.log(`Open Dependabot alerts: ${results.dependabot.count} (collected ${generatedAt})`);
 const body = buildDailyMaintenanceBody(repository, generatedAt, results, previous?.body);
 if (previous) {
   await request(`${root}/issues/${previous.number}`, {

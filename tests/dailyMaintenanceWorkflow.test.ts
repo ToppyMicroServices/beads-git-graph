@@ -10,7 +10,6 @@ it("updates only the existing bot report body with safe aggregates even after pa
   vi.stubEnv("GITHUB_REPOSITORY", "owner/demo");
   vi.stubEnv("GITHUB_API_URL", "https://api.github.com");
   vi.stubEnv("GITHUB_TOKEN", "fixture-default");
-  vi.stubEnv("DEPENDABOT_ALERTS_TOKEN", "fixture-dependabot");
   const publications: Array<Record<string, string>> = [];
   const respond = (data: unknown, status = 200, headers = {}) =>
     new Response(JSON.stringify(data), { status, headers });
@@ -18,7 +17,7 @@ it("updates only the existing bot report body with safe aggregates even after pa
     const path = new URL(url);
     const token = new Headers(options.headers).get("Authorization");
     const dependabot = path.pathname.endsWith("/dependabot/alerts");
-    expect(token).toBe(dependabot ? "Bearer fixture-dependabot" : "Bearer fixture-default");
+    expect(token).toBe("Bearer fixture-default");
     if (path.pathname.endsWith("/issues/22") && options.method === "PATCH") {
       publications.push(JSON.parse(String(options.body)));
       return respond({});
