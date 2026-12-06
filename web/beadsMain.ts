@@ -851,11 +851,8 @@ function graphRoutes(pane: HTMLElement, issueId: string) {
       go.className = "graphRoute";
       go.dataset.routeId = id;
       go.dataset.routeDirection = direction;
-      go.textContent = id;
-      go.setAttribute(
-        "aria-label",
-        `${direction}: ${id} ${node?.querySelector(".graphNodeTitle")?.textContent ?? ""}`
-      );
+      const title = node?.querySelector(".graphNodeTitle")?.textContent?.trim();
+      go.textContent = title && title !== id ? `${title} (${id})` : id;
       if (
         !node ||
         !details ||
@@ -879,6 +876,7 @@ function graphRoutes(pane: HTMLElement, issueId: string) {
           destination?.focus({ preventScroll: true });
         });
       }
+      go.setAttribute("aria-label", `${direction}: ${go.textContent}`);
       line.append(go);
     }
     nav.append(line);

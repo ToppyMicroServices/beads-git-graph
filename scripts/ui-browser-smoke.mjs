@@ -786,6 +786,8 @@ try {
     const next = page.locator(
       '.graphRoutes [data-route-direction="Dependents"][data-route-id="task-2"]'
     );
+    assert.equal(await next.textContent(), "Review the feature (task-2)");
+    assert.equal(await next.getAttribute("aria-label"), "Dependents: Review the feature (task-2)");
     assert.equal(await next.evaluate((node) => node === document.activeElement), true);
     await page.keyboard.press("Enter");
     assert.equal(
@@ -794,6 +796,11 @@ try {
     );
     const prior = page.locator(
       '.graphRoutes [data-route-direction="Prerequisites"][data-route-id="task-1"]'
+    );
+    assert.equal(await prior.textContent(), "Implement the feature (task-1)");
+    assert.equal(
+      await prior.getAttribute("aria-label"),
+      "Prerequisites: Implement the feature (task-1)"
     );
     await prior.focus();
     const before = await transform();

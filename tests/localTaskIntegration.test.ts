@@ -176,27 +176,31 @@ describe("standalone task host", () => {
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
-  it("edits native dependencies and status from task messages", async () => {
-    const first = await create("First");
-    const second = await create("Second");
+  it("walks the README example from drafting through review using the offered task actions", async () => {
+    const draft = await create("Draft the release notes");
+    const review = await create("Review the release notes");
+    const choose = (label: string) => (options: { label: string }[]) => {
+      const option = options.find((entry) => entry.label === label);
+      expect(option).toBeDefined();
+      return option;
+    };
     mocks.pick
-      .mockResolvedValueOnce({ field: "dependencyIds" })
-      .mockResolvedValueOnce([{ id: first.id }]);
+      .mockImplementationOnce(choose("Dependencies"))
+      .mockImplementationOnce((options) => [choose(draft.title)(options)]);
     await provider.handleMessage({
       command: "editLocalTask",
       workspacePath: directory,
-      issueId: second.id
+      issueId: review.id
     });
-    expect([...(await host.queryReadyItemIds(directory))]).toEqual([first.id]);
-    mocks.pick
-      .mockResolvedValueOnce({ field: "status" })
-      .mockResolvedValueOnce({ value: "closed" });
+    expect([...(await host.queryReadyItemIds(directory))]).toEqual([draft.id]);
+    mocks.pick.mockImplementationOnce(choose("Status")).mockImplementationOnce(choose("Closed"));
     await provider.handleMessage({
       command: "editLocalTask",
       workspacePath: directory,
-      issueId: first.id
+      issueId: draft.id
     });
-    expect([...(await host.queryReadyItemIds(directory))]).toEqual([second.id]);
+    expect([...(await host.queryReadyItemIds(directory))]).toEqual([review.id]);
+    expect(mocks.spawn).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
