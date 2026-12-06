@@ -576,12 +576,14 @@ export async function applyAgentWorkspaceEdit(
   outputPath: string,
   content: string,
   expected: AgentWorkspaceTargetSnapshot,
-  assertWritable: () => void = () => {}
+  assertWritable: () => void = () => {},
+  assertOwnership: () => Promise<unknown> = async () => {}
 ): Promise<AppliedAgentWorkspaceEdit> {
   const qualityProblem = candidateQualityProblem(content);
   if (qualityProblem !== null) {
     throw new Error(qualityProblem);
   }
+  await assertOwnership();
   assertWritable();
   const before = await assertUnchangedTarget(workspacePath, outputPath, expected);
   let previous: Buffer | null = null;
@@ -606,6 +608,7 @@ export async function applyAgentWorkspaceEdit(
       Buffer.from(content, "utf8"),
       previousMode,
       async () => {
+        await assertOwnership();
         await assertUnchangedTarget(workspacePath, outputPath, expected);
         assertWritable();
       },
@@ -627,6 +630,7 @@ export async function applyAgentWorkspaceEdit(
     relativePath: before.relativePath,
     rollback: async () => {
       const assertAppliedContentUnchanged = async () => {
+        await assertOwnership();
         await assertUnchangedTarget(workspacePath, outputPath, {
           absolutePath: before.absolutePath,
           contentHash: contentHash(Buffer.from(content, "utf8"))

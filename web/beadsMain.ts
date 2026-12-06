@@ -15,6 +15,7 @@ import {
   computeVisibleGraphState,
   formatGraphRelationPartition,
   graphEdgeKey,
+  graphRouteNeighbors,
   partitionGraphRelationIds
 } from "../src/beadsGraphModel";
 import { compareGraphWorkFocusOrder } from "../src/beadsProjectState";
@@ -822,6 +823,69 @@ function findSectionRows(button: HTMLElement) {
   return section === null ? [] : getVisibleBeadRows(section);
 }
 
+function graphRoutes(pane: HTMLElement, issueId: string) {
+  const nav = document.createElement("nav");
+  nav.className = "graphRoutes";
+  nav.setAttribute("aria-label", "Dependency routes");
+  const edges = Array.from(
+    pane.querySelectorAll<HTMLElement>(".graphEdge:not([data-graph-boundary])"),
+    (edge) => ({ fromId: edge.dataset.fromId || "", toId: edge.dataset.toId || "" })
+  );
+  const nodes = new Map(
+    Array.from(pane.querySelectorAll<HTMLElement>(".graphNode[data-graph-id]"), (node) => [
+      node.dataset.graphId,
+      node
+    ])
+  );
+  for (const [direction, ids] of Object.entries(graphRouteNeighbors(issueId, edges))) {
+    const line = document.createElement("div");
+    const label = document.createElement("strong");
+    label.textContent = direction + " ";
+    line.append(label);
+    if (!ids.length) line.append("None");
+    for (const id of ids) {
+      const node = nodes.get(id);
+      const details = node?.querySelector<HTMLButtonElement>(".graphDetailsBead");
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "graphRoute";
+      go.dataset.routeId = id;
+      go.dataset.routeDirection = direction;
+      go.textContent = id;
+      go.setAttribute(
+        "aria-label",
+        `${direction}: ${id} ${node?.querySelector(".graphNodeTitle")?.textContent ?? ""}`
+      );
+      if (
+        !node ||
+        !details ||
+        !activeFilters.has((node.dataset.status || "other") as StatusFilter)
+      ) {
+        go.disabled = true;
+        go.textContent += " (filtered)";
+      } else {
+        go.addEventListener("click", () => {
+          if (node.style.display === "none") return;
+          openGraphBeadDetails(details);
+          ensureGraphNodeVisible(pane, node);
+          const panel = pane.querySelector(".graphSelectedDetails");
+          const destination =
+            panel?.querySelector<HTMLButtonElement>(
+              `[data-route-direction="${direction}"]:not(:disabled)`
+            ) ??
+            panel?.querySelector<HTMLButtonElement>(
+              ".graphRoute:not(:disabled), .graphSelectedDetailsClose"
+            );
+          destination?.focus({ preventScroll: true });
+        });
+      }
+      line.append(go);
+    }
+    nav.append(line);
+  }
+  return nav;
+}
+
 function openGraphBeadDetails(
   button: HTMLButtonElement,
   options: { saveState?: boolean; scrollIntoView?: boolean; renderOverlay?: boolean } = {}
@@ -873,6 +937,7 @@ function openGraphBeadDetails(
     button.focus();
   });
   details.append(closeButton);
+  if (graphPane) details.append(graphRoutes(graphPane, issueId));
   details.insertAdjacentHTML("beforeend", renderDetailsMarkup(item));
   bindCommitLinks(details);
   detailsHost.prepend(details);
@@ -1394,6 +1459,7 @@ function captureRenderFocus() {
     element instanceof Element ? element.closest(".graphSelectedDetails, .inlineDetailsRow") : null;
   const actionClass = [
     "graphSelectedDetailsClose",
+    "graphRoute",
     "commitLink",
     "openAgentArtifact",
     "editLocalTask"
@@ -1427,6 +1493,8 @@ function captureRenderFocus() {
         Array.from(root?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
           (button) =>
             button.classList.contains(actionClass) &&
+            button.dataset.routeId === element.dataset.routeId &&
+            button.dataset.routeDirection === element.dataset.routeDirection &&
             button.getAttribute("data-commit") === commit &&
             button.getAttribute("data-artifact-uri") === artifact
         ) ?? null;
@@ -2166,6 +2234,11 @@ function refreshRowVisibility(options: { refreshGraph?: boolean; renderHierarchy
 
 function applyFilters() {
   refreshRowVisibility();
+  const details = document.querySelector<HTMLElement>(".graphPane .graphSelectedDetails");
+  const pane = details?.closest<HTMLElement>(".graphPane");
+  const routes = details?.querySelector(".graphRoutes");
+  if (pane && routes && details?.dataset.issueId)
+    routes.replaceWith(graphRoutes(pane, details.dataset.issueId));
 }
 
 function updateViewModeControls(mode: ViewMode, persist: boolean = true) {
@@ -4084,6 +4157,12 @@ document.addEventListener("click", (event) => {
   if (graphDetailsButton !== null) {
     event.preventDefault();
     openGraphBeadDetails(graphDetailsButton);
+    if (event.detail === 0) {
+      graphDetailsButton
+        .closest(".graphPane")
+        ?.querySelector<HTMLButtonElement>(".graphRoutes button:not(:disabled)")
+        ?.focus();
+    }
     return;
   }
   const assignStartButton = target.closest(".assignStartBead") as HTMLButtonElement | null;

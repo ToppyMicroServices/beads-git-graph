@@ -15,6 +15,7 @@ export type GraphWorkFocus = "running" | "next-ready" | "none";
 export type StartAiEligibilityCode =
   | "derived-item"
   | "epic"
+  | "assigned"
   | "already-running"
   | "not-open"
   | "readiness-unknown"
@@ -86,6 +87,13 @@ export function deriveStartAiEligibility(
     };
   }
 
+  if (item.assignee && item.assignee !== "-") {
+    return {
+      code: "assigned",
+      enabled: false,
+      reason: `Already assigned to ${item.assignee}. Review the current owner before clearing the assignment.`
+    };
+  }
   if (!context.readinessKnown) {
     return {
       code: "readiness-unknown",

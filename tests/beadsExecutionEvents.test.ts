@@ -63,7 +63,12 @@ describe("host execution events", () => {
       const ensureWorktree = vi
         .fn()
         .mockResolvedValue({ path: "/tmp/worker", branch: "task/demo" });
-      const runBd = vi.fn().mockResolvedValue("");
+      let actor = "";
+      const runBd = vi.fn(async (args: string[], _workspace: string) => {
+        if (args.includes("--if-assignee") && args[args.indexOf("--if-assignee") + 1] === "")
+          actor = args[args.indexOf("--assignee") + 1];
+        return "";
+      });
       Object.assign(provider, {
         executeAssignedBead: Object.getPrototypeOf(provider).executeAssignedBead,
         queryReadyItemIds: vi.fn().mockResolvedValue(new Set(ready ? [values.issueId] : [])),
@@ -74,6 +79,16 @@ describe("host execution events", () => {
         },
         ensureAgentWorktree: ensureWorktree,
         openAssignAgentSession: openSession,
+        isLocalTaskWorkspace: vi.fn().mockResolvedValue(true),
+        loadBdShowItems: vi.fn(async () => [
+          {
+            id: values.issueId,
+            status: "in_progress",
+            assignee: actor,
+            type: "task",
+            dependencyIds: []
+          }
+        ]),
         runTaskCommand: runBd,
         flushTaskWorkspace: () => runBd(["sync", "--flush-only"], values.workspacePath)
       });
@@ -83,7 +98,7 @@ describe("host execution events", () => {
       );
       expect(openSession).toHaveBeenCalledTimes(ready ? 1 : 0);
       expect(ensureWorktree).toHaveBeenCalledTimes(ready ? 1 : 0);
-      expect(runBd).toHaveBeenCalledTimes(ready ? 2 : 0);
+      expect(runBd).toHaveBeenCalledTimes(ready ? 3 : 0);
     }
   );
 

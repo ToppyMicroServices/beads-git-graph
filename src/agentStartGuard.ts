@@ -10,6 +10,7 @@ export async function runReadinessGuardedStart<TPrepared, TResult>(values: {
   queryReadyItemIds: () => Promise<ReadonlySet<string>>;
   queryDependencyIds: () => Promise<readonly string[]>;
   preflight?: () => Promise<void>;
+  acquire?: () => Promise<readonly string[]>;
   prepare: (dependencyIds: readonly string[]) => Promise<TPrepared>;
   preservePreparedOnAbort?: (prepared: TPrepared) => Promise<void>;
   isPreparedStillValid?: (prepared: TPrepared, dependencyIds: readonly string[]) => boolean;
@@ -25,7 +26,8 @@ export async function runReadinessGuardedStart<TPrepared, TResult>(values: {
   }
 
   await values.preflight?.();
-  const prepared = await values.prepare(dependenciesBeforePreparation);
+  const dependencies = values.acquire ? await values.acquire() : dependenciesBeforePreparation;
+  const prepared = await values.prepare(dependencies);
 
   const finalize = async (): Promise<GuardedAgentStartResult<TResult>> => {
     let dependencyIds: readonly string[];

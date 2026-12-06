@@ -6,10 +6,10 @@ import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
-// Use an existing Playwright installation; this optional smoke does not add runtime dependencies.
+// Exercise an isolated browser with synthetic task fixtures.
 const playwrightModule = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(
-  playwrightModule ? pathToFileURL(resolve(playwrightModule)).href : "playwright"
+  playwrightModule ? pathToFileURL(resolve(playwrightModule)).href : "playwright-core"
 );
 const output = await mkdtemp(join(tmpdir(), "beads-ui-smoke-"));
 const bundle = await build({
@@ -205,6 +205,8 @@ async function refresh(executionSnapshot = emptySnapshot, generation = 1) {
   await settle();
 }
 async function test(name, run, mode = "graph") {
+  if (process.env.BEADS_ROUTE_SMOKE === "1" && !name.startsWith("Keyboard follows a dependency"))
+    return;
   try {
     await reset(mode);
     await run();
@@ -777,6 +779,33 @@ try {
     await page.keyboard.press("Enter");
     assert.equal(await page.locator(".graphSelectedDetails").count(), 0);
   });
+  await test("Keyboard follows a dependency in both directions and retains route focus on refresh", async () => {
+    const button = page.locator('.graphNode[data-graph-id="task-1"] .graphDetailsBead');
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const next = page.locator(
+      '.graphRoutes [data-route-direction="Dependents"][data-route-id="task-2"]'
+    );
+    assert.equal(await next.evaluate((node) => node === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(
+      await page.locator(".graphSelectedDetails").getAttribute("data-issue-id"),
+      "task-2"
+    );
+    const prior = page.locator(
+      '.graphRoutes [data-route-direction="Prerequisites"][data-route-id="task-1"]'
+    );
+    await prior.focus();
+    const before = await transform();
+    await refresh();
+    assert.deepEqual(await transform(), before);
+    assert.equal(await prior.evaluate((node) => node === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(
+      await page.locator(".graphSelectedDetails").getAttribute("data-issue-id"),
+      "task-1"
+    );
+  });
   await test("Refresh preserves Graph selection and viewport", async () => {
     await page.locator('[data-graph-details-id="task-1"]').first().click();
     await page.locator(".graphScroller").focus();
@@ -1003,4 +1032,4 @@ try {
   await browser.close();
   process.stdout.write(`Evidence: ${output}\n`);
 }
-if (results.some((result) => !result.passed)) process.exitCode = 1;
+if (!results.length || results.some((result) => !result.passed)) process.exitCode = 1;

@@ -74,7 +74,7 @@ describe("privacy and security posture", () => {
       ": () => this.assertAgentWriteCapability(values.workspacePath)"
     );
     expect(beadsViewSource).toContain("applyAgentWorkspaceEdit(");
-    expect(beadsViewSource).toContain("await applied.rollback()");
+    expect(beadsViewSource).toContain("await claim.rollback(applied)");
     expect(beadsViewSource).toContain("buildAgentBeadUpdateArgs({");
     expect(beadsViewSource).not.toContain('this.runBdCommand(["assign"');
   });

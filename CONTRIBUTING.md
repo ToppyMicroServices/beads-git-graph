@@ -61,8 +61,10 @@ git status
 ## Scheduled maintenance
 
 Prereleases are built on Mondays at 01:30 UTC when there are unreleased changes.
-The daily maintenance issue lists open PRs and the collection status of each
-security feed. To include the Dependabot count, maintainers can configure the
+The daily maintenance issue records only collection status, open count, last
+successful collection time, and a dashboard link for PRs and each security feed.
+Unavailable or partially fetched feeds retain their last successful time and
+show an unknown count. Changes to the report preserve its labels and state. To include the Dependabot count, maintainers can configure the
 repository Actions secret `DEPENDABOT_ALERTS_TOKEN` with read-only Dependabot
 alerts access to this repository. Only Dependabot reads use this credential.
 The public issue links authorized readers to the alert details. A failed feed
