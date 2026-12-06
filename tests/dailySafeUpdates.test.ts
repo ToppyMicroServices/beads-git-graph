@@ -77,10 +77,12 @@ describe("daily safe update triage", () => {
       repo: "r",
       paginate: async () => comments,
       githubRequest: async (path: string, init: { method: string; body: string }) => {
-        const data = JSON.parse(init.body);
-        if (path === "/repos/o/r/issues/4" && init.method === "PATCH") {
+        const data = init.body ? JSON.parse(init.body) : {};
+        if (path === "/repos/o/r/issues/4/labels" && init.method === "POST") {
           expect(Object.keys(data)).toEqual(["labels"]);
-          labels = data.labels;
+          labels = [...new Set([...labels, ...data.labels])];
+        } else if (path === "/repos/o/r/issues/4/labels/automerge" && init.method === "DELETE") {
+          labels = labels.filter((label) => label !== "automerge");
         } else if (path === "/repos/o/r/issues/4/comments" && init.method === "POST") {
           comments.push({ user: { login: "github-actions[bot]" }, body: data.body });
         } else throw new Error("Unexpected mutation");
@@ -92,6 +94,28 @@ describe("daily safe update triage", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].body).toContain("#5");
     expect(planDependabotTriage([{ ...pull, labels }])[0].action).toBe("superseded");
+  });
+
+  it("preserves labels and human vetoes added after the sweep read the PR", async () => {
+    const labels = new Set(["user-label", "manual-review", "superseded", "needs-rebase"]);
+    const client = {
+      owner: "o",
+      repo: "r",
+      githubRequest: async (path: string, init: { method: string; body?: string }) => {
+        if (path === "/repos/o/r/issues/2/labels" && init.method === "POST") {
+          for (const label of JSON.parse(init.body ?? "{}").labels) labels.add(label);
+        } else if (path === "/repos/o/r/issues/2/labels/needs-rebase" && init.method === "DELETE")
+          labels.delete("needs-rebase");
+        else throw new Error("Unexpected label write");
+      }
+    };
+    await triagePullRequest(client, {
+      number: 2,
+      action: "automerge",
+      mergeableState: "clean",
+      labels: ["needs-rebase"]
+    });
+    expect([...labels].sort()).toEqual(["automerge", "manual-review", "superseded", "user-label"]);
   });
 
   it("keeps @types/vscode bumps in manual review even when semver looks safe", () => {

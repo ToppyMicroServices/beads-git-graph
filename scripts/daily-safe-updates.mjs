@@ -198,7 +198,10 @@ function createGithubClient() {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`${init.method ?? "GET"} ${path} failed (${response.status}): ${errorText}`);
+      throw Object.assign(
+        new Error(`${init.method ?? "GET"} ${path} failed (${response.status}): ${errorText}`),
+        { status: response.status }
+      );
     }
 
     if (response.status === 204) return null;
@@ -282,16 +285,20 @@ async function readOpenPullRequests(githubClient) {
   );
 }
 
-async function replaceLabels(githubClient, pullRequestNumber, labels) {
-  await githubClient.githubRequest(
-    `/repos/${githubClient.owner}/${githubClient.repo}/issues/${pullRequestNumber}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({
-        labels: [...new Set(labels)].sort()
-      })
+async function updateTriageLabels(client, pull, add, remove) {
+  const path = `/repos/${client.owner}/${client.repo}/issues/${pull.number}/labels`;
+  const missing = add.filter((name) => !pull.labels.includes(name));
+  if (missing.length > 0)
+    await client.githubRequest(path, { method: "POST", body: JSON.stringify({ labels: missing }) });
+  for (const name of remove.filter((name) => pull.labels.includes(name))) {
+    try {
+      await client.githubRequest(`${path}/${encodeURIComponent(name)}`, { method: "DELETE" });
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      const current = await client.paginate(`${path}?per_page=100`);
+      if (current.some((label) => label.name === name)) throw error;
     }
-  );
+  }
 }
 
 async function addComment(githubClient, pullRequestNumber, body) {
@@ -305,19 +312,14 @@ async function addComment(githubClient, pullRequestNumber, body) {
 }
 
 export async function triagePullRequest(githubClient, pullRequest) {
-  const labelSet = new Set(pullRequest.labels);
-
+  const { automerge, manualReview, needsRebase, superseded } = LABELS;
   if (pullRequest.action === "superseded") {
-    labelSet.delete(LABELS.automerge.name);
-    labelSet.delete(LABELS.needsRebase.name);
-    labelSet.add(LABELS.manualReview.name);
-    labelSet.add(LABELS.superseded.name);
-    if (
-      pullRequest.labels.length !== labelSet.size ||
-      pullRequest.labels.some((name) => !labelSet.has(name))
-    ) {
-      await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
-    }
+    await updateTriageLabels(
+      githubClient,
+      pullRequest,
+      [manualReview.name, superseded.name],
+      [automerge.name, needsRebase.name]
+    );
     if (pullRequest.supersededBy) {
       const marker = `<!-- beads-superseded-by:${pullRequest.supersededBy} -->`;
       const comments = await githubClient.paginate(
@@ -340,28 +342,24 @@ export async function triagePullRequest(githubClient, pullRequest) {
   }
 
   if (pullRequest.action === "automerge") {
-    labelSet.add(LABELS.automerge.name);
-    labelSet.delete(LABELS.manualReview.name);
-    labelSet.delete(LABELS.superseded.name);
-
-    if (pullRequest.mergeableState === "behind") {
-      if (!labelSet.has(LABELS.needsRebase.name)) {
-        await addComment(githubClient, pullRequest.number, "@dependabot rebase");
-      }
-      labelSet.add(LABELS.needsRebase.name);
-    } else {
-      labelSet.delete(LABELS.needsRebase.name);
+    const behind = pullRequest.mergeableState === "behind";
+    if (behind && !pullRequest.labels.includes(needsRebase.name)) {
+      await addComment(githubClient, pullRequest.number, "@dependabot rebase");
     }
-
-    await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
+    await updateTriageLabels(
+      githubClient,
+      pullRequest,
+      behind ? [automerge.name, needsRebase.name] : [automerge.name],
+      behind ? [] : [needsRebase.name]
+    );
     return;
   }
-
-  labelSet.add(LABELS.manualReview.name);
-  labelSet.delete(LABELS.automerge.name);
-  labelSet.delete(LABELS.needsRebase.name);
-  labelSet.delete(LABELS.superseded.name);
-  await replaceLabels(githubClient, pullRequest.number, [...labelSet]);
+  await updateTriageLabels(
+    githubClient,
+    pullRequest,
+    [manualReview.name],
+    [automerge.name, needsRebase.name]
+  );
 }
 
 export async function main() {
