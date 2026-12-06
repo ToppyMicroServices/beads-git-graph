@@ -1,7 +1,7 @@
 # Beads Git Graph
 
 [![MIT License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](./LICENSE)
-[![Version 0.9.3](https://img.shields.io/badge/version-0.9.3-0366d6?style=flat-square)](./CHANGELOG.md)
+[![Version 0.9.4](https://img.shields.io/badge/version-0.9.4-0366d6?style=flat-square)](./CHANGELOG.md)
 
 See which task you can start next and what is waiting on it. Create tasks in a VS Code folder,
 connect their dependencies, and follow the work from its first step to review. You can manage

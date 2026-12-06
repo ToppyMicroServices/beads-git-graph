@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-07
+
+### Fixed
+
+- Dependency buttons in Graph Details show the task name and ID. Choose a prerequisite or
+  dependent by name with the mouse, keyboard, or a screen reader.
+
 ## [0.9.3] - 2026-12-06
 
 ### Added
