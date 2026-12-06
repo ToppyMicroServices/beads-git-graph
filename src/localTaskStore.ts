@@ -141,6 +141,7 @@ function readyIds(tasks: readonly LocalTask[]) {
       .filter(
         (task) =>
           task.status === "open" &&
+          task.assignee === "" &&
           task.type !== "epic" &&
           task.dependencyIds.every((id) => resolved.has(id))
       )
@@ -411,6 +412,20 @@ export class LocalTaskStore {
         throw new Error("This local task changed while it was being edited. Refresh and retry.");
       }
       task.title = values.title.trim();
+      if (values.status === "open" && task.status !== "open") {
+        if (/^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee))
+          throw new Error(
+            "Inspect the active execution and use Recover abandoned execution claim before reopening."
+          );
+        const { provider, model } = task.metadata;
+        if (
+          provider &&
+          model &&
+          (task.assignee === `${provider}:${model}` ||
+            (provider === "copilot" && task.assignee === model))
+        )
+          task.assignee = "";
+      }
       task.status = values.status;
       task.dependencyIds = [...new Set(values.dependencyIds)];
       if (values.description !== undefined) task.description = values.description;

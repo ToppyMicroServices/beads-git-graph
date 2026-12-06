@@ -37,3 +37,46 @@ it("preserves an unsaved target held by another window both on apply and rollbac
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it("preserves a handed-off file after an ambiguous response and rejects ownership lost just before publication", async () => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "beads-owner-"));
+  try {
+    const file = path.join(root, "report.txt");
+    await fs.writeFile(file, "Original text.\n");
+    const snapshot = await readAgentWorkspaceTarget(root, "report.txt");
+    const candidate = "A reviewed file handed off to the application's next owner.\n";
+    let own = true;
+    const owner = async () => {
+      if (!own) throw new Error("Ownership changed");
+    };
+    let reads = 0;
+    await expect(
+      applyAgentWorkspaceEdit(
+        root,
+        "report.txt",
+        candidate,
+        snapshot,
+        () => {},
+        async () => {
+          if (++reads === 2) own = false;
+          await owner();
+        }
+      )
+    ).rejects.toThrow("Ownership changed");
+    expect(await fs.readFile(file, "utf8")).toBe("Original text.\n");
+    own = true;
+    const applied = await applyAgentWorkspaceEdit(
+      root,
+      "report.txt",
+      candidate,
+      snapshot,
+      () => {},
+      owner
+    );
+    own = false; // Server committed the handoff; client received no success response.
+    await expect(applied.rollback()).rejects.toThrow("Ownership changed");
+    expect(await fs.readFile(file, "utf8")).toBe(candidate);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

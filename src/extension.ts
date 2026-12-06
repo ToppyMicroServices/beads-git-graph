@@ -29,8 +29,14 @@ export function activate(context: vscode.ExtensionContext) {
     path.join(context.globalStorageUri.fsPath, "dirty-targets")
   );
   function track(document: vscode.TextDocument, dirty: boolean) {
-    if (document.uri.scheme === "file" && vscode.workspace.getWorkspaceFolder(document.uri)) {
-      dirtyEditors.setDirty(document.fileName, dirty);
+    if (document.uri.scheme === "file") {
+      // Loose file documents may belong to another window's workspace. Hash
+      // the URI path lexically and avoid resolving or reading the loose file.
+      dirtyEditors.setDirty(
+        document.fileName,
+        dirty,
+        Boolean(vscode.workspace.getWorkspaceFolder(document.uri))
+      );
     }
   }
   for (const document of vscode.workspace.textDocuments) track(document, document.isDirty);

@@ -1505,10 +1505,10 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         startResult.phase === "before-preparation"
           ? `Refusing to start ${issueId}: This task is no longer ready. Refresh the Tasks view and review its dependencies.`
           : startResult.phase === "dependencies-changed"
-            ? `Stopped ${issueId} because its dependency handoffs changed while generating the response. The response artifact was preserved locally and opened when possible; no task state was changed.`
+            ? `Stopped ${issueId} because its dependency handoffs changed while generating the response. The response artifact was preserved locally and opened when possible.`
             : provider === "copilot"
               ? `Stopped ${issueId} before updating task state because readiness changed while preparing its worktree. No agent session was started.`
-              : `Stopped ${issueId} before updating task state because readiness changed while generating the response. The response artifact was preserved locally and opened when possible; no task state was changed.`
+              : `Stopped ${issueId} before updating task state because readiness changed while generating the response. The response artifact was preserved locally and opened when possible.`
       );
       return;
     }
@@ -1715,13 +1715,13 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         });
         if (capture.status === "opened-unsaved") {
           throw new Error(
-            `Generated the ${values.provider} edit candidate, but extension storage failed: ${capture.storageError}. The candidate was opened as an unsaved document; save it before closing. No workspace or task mutation was made.`
+            `Generated the ${values.provider} edit candidate, but extension storage failed: ${capture.storageError}. The candidate was opened as an unsaved document; save it before closing. No workspace edit was applied.`
           );
         }
         if (result.status === "review-required") {
           await this.openAgentResponseArtifact(capture.artifact);
           throw new Error(
-            `The model content check did not pass after ${result.attempts} attempt(s): ${result.reason} No workspace file or task state was changed; the candidate was preserved for review.`
+            `The model content check did not pass after ${result.attempts} attempt(s): ${result.reason} No workspace edit was applied; the candidate was preserved for review.`
           );
         }
         const prepared: PreparedAgentExecution = {
@@ -1770,20 +1770,20 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           if (!approved) {
             throw new AgentProviderError(
               "cancelled",
-              `The proposed edit for ${values.issueId} was preserved but not approved; no workspace file or task state was changed.`
+              `The proposed edit for ${values.issueId} was preserved but not approved; no workspace edit was applied.`
             );
           }
           if (values.signal?.aborted) {
             throw new AgentProviderError(
               "cancelled",
-              `The proposed edit for ${values.issueId} was preserved because the run was cancelled during review; no workspace file or task state was changed.`
+              `The proposed edit for ${values.issueId} was preserved because the run was cancelled during review; no workspace edit was applied.`
             );
           }
           const dependenciesAfterReview = await readClaim();
           if (!this.haveSameDependencyIds(dependencyIds, dependenciesAfterReview)) {
             throw new AgentProviderError(
               "cancelled",
-              `The proposed edit for ${values.issueId} was preserved because readiness or dependencies changed during human review; no workspace file or task state was changed.`
+              `The proposed edit for ${values.issueId} was preserved because readiness or dependencies changed during human review; no workspace edit was applied.`
             );
           }
           const agent = `${values.provider}:${values.model}`;
@@ -1803,7 +1803,8 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
                     (document) => document.uri.scheme === "file"
                   )
                 );
-              }
+              },
+              readClaim
             );
           } catch (error) {
             await this.openAgentResponseArtifact(prepared.artifact);
@@ -1869,7 +1870,7 @@ export class BeadsViewProvider implements vscode.WebviewViewProvider, vscode.Dis
               beadUpdated
                 ? `Applied ${prepared.outputPath} and updated task state, but its flush failed. The audit artifact was opened. ${message}`
                 : rollbackProblem !== undefined
-                  ? `The task update failed, and ${prepared.outputPath} could not be rolled back. This run retains its claim. Inspect the file and audit artifact before releasing the task. ${rollbackProblem} ${message}`
+                  ? `The task update failed, and ${prepared.outputPath} could not be rolled back. Inspect the file, current task owner and audit artifact before any recovery. ${rollbackProblem} ${message}`
                   : `The task update failed, so ${prepared.outputPath} was rolled back. The audit artifact was opened. ${message}`
             );
           }
@@ -2767,7 +2768,7 @@ A provider can write only its declared relative target after its model content c
   ) {
     if ((await this.openAgentResponseArtifact(artifact)) !== "response-opened") {
       throw new Error(
-        `The proposed edit for ${issueId} could not be opened for human review; no workspace file or task state was changed.`
+        `The proposed edit for ${issueId} could not be opened for human review; no workspace edit was applied.`
       );
     }
     const action = "Apply Reviewed Edit";
@@ -3536,8 +3537,18 @@ A provider can write only its declared relative target after its model content c
     if (!task) throw new Error("The task no longer exists. Refresh the Tasks view.");
     const selection = await vscode.window.showQuickPick(
       [
-        ...(task.status === "in_progress" && /^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee)
-          ? [{ label: "Recover abandoned execution claim", field: "recoverClaim" }]
+        ...((task.status === "in_progress" &&
+          /^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee)) ||
+        (task.status === "open" && task.assignee !== "" && task.assignee !== "-")
+          ? [
+              {
+                label:
+                  task.status === "open"
+                    ? "Clear existing assignment"
+                    : "Recover abandoned execution claim",
+                field: "recoverClaim"
+              }
+            ]
           : []),
         { label: "Title", field: "title" },
         { label: "Status", field: "status" },
@@ -3561,7 +3572,10 @@ A provider can write only its declared relative target after its model content c
       );
       if (answer === "Release claim") {
         this.assertTrustedWorkspaceForAgentAction();
-        await this.runTaskCommand(releaseClaimArgs(task.id, task.assignee), workspacePath);
+        await this.runTaskCommand(
+          releaseClaimArgs(task.id, task.assignee, task.status),
+          workspacePath
+        );
         await this.refresh();
       }
       return;

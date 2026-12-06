@@ -114,6 +114,43 @@ describe("local tasks without a Beads installation", () => {
     expect((await store.list())[0].status).toBe("closed");
   });
 
+  it("lets an explicitly reopened handoff start again and preserves unrelated human assignments", async () => {
+    const store = new LocalTaskStore(await workspace());
+    const id = await create(store, "reviewed task");
+    await store.execute([
+      "update",
+      id,
+      "--status",
+      "in_progress",
+      "--assignee",
+      "ollama:model",
+      "--set-metadata",
+      "provider=ollama",
+      "--set-metadata",
+      "model=model"
+    ]);
+    const reopen = async () => {
+      const item = (await store.list())[0];
+      await store.updateTask(
+        id,
+        { title: item.title, status: "open", dependencyIds: [] },
+        item.updatedAt
+      );
+    };
+    await reopen();
+    expect(await ready(store)).toEqual([id]);
+    const actor = `beads-git-graph-${randomUUID()}`;
+    await store.execute(claimArgs(id, actor));
+    await expect(reopen()).rejects.toThrow("Recover abandoned");
+    await store.execute(releaseClaimArgs(id, actor));
+    await store.execute(["update", id, "--status", "closed", "--assignee", "maintainer"]);
+    await reopen();
+    expect(await ready(store)).toEqual([]);
+    await expect(store.execute(releaseClaimArgs(id, "stale-owner", "open"))).rejects.toThrow();
+    await store.execute(releaseClaimArgs(id, "maintainer", "open"));
+    expect(await ready(store)).toEqual([id]);
+  });
+
   it("preserves dispatch intent in local task metadata after reopening", async () => {
     const directory = await workspace();
     const store = new LocalTaskStore(directory);

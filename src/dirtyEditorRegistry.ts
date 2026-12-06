@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-function targetKey(filename: string) {
+function targetKey(filename: string, canonical = true) {
   let target = path.resolve(filename);
   try {
-    target = fs.realpathSync.native(target);
+    if (canonical) target = fs.realpathSync.native(target);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
@@ -23,10 +23,10 @@ export class DirtyEditorRegistry {
   private readonly dirty = new Map<string, string>();
   constructor(private readonly directory: string) {}
 
-  setDirty(filename: string, dirty: boolean) {
+  setDirty(filename: string, dirty: boolean, workspaceFile = true) {
     if (this.dirty.has(filename) === dirty) return;
     const next = new Map(this.dirty);
-    if (dirty) next.set(filename, targetKey(filename));
+    if (dirty) next.set(filename, targetKey(filename, workspaceFile));
     else next.delete(filename);
     if (next.size) {
       fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
@@ -39,7 +39,7 @@ export class DirtyEditorRegistry {
   }
 
   assertWritable(filename: string) {
-    const key = targetKey(filename);
+    const keys = new Set([targetKey(filename), targetKey(filename, false)]);
     let files: string[];
     try {
       files = fs.readdirSync(this.directory);
@@ -66,7 +66,7 @@ export class DirtyEditorRegistry {
       }
       if (!Array.isArray(snapshot) || snapshot.some((id) => typeof id !== "string"))
         throw new Error("Cannot verify open editor state.");
-      if (snapshot.includes(key))
+      if (snapshot.some((id) => keys.has(id)))
         throw new Error(
           "The output file has unsaved editor changes in an open VS Code window. Save or discard them before retrying."
         );

@@ -17,14 +17,14 @@ export function claimArgs(issueId: string, actor: string) {
   ];
 }
 
-export function releaseClaimArgs(issueId: string, actor: string) {
+export function releaseClaimArgs(issueId: string, actor: string, status = "in_progress") {
   return [
     "update",
     issueId,
     "--if-assignee",
     actor,
     "--if-status",
-    "in_progress",
+    status,
     "--assignee",
     "",
     "--status",
