@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-06
+
+### Added
+
+- Follow a task's prerequisites and dependents from Graph Details with the mouse or keyboard.
+  Refresh keeps the selected task, viewport, and focused route when it still exists.
+- Try local task tracking with a two-task example in the Marketplace overview and README.
+
+### Fixed
+
+- Starting the same ready task from two windows sharing a task store now grants execution to
+  one run before generation or worktree creation.
+- Reviewed workspace edits check for changes in the output file and unsaved editors in windows
+  sharing extension storage. Recovery verifies the task owner before publishing or rolling back a file.
+- Recover interrupted runs from local task details. Clearing an abandoned execution owner preserves
+  an explicitly blocked or closed status.
+
 ## [0.9.2] - 2026-09-26
 
 ### Fixed
