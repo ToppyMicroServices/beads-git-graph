@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import * as fs from "node:fs/promises";
+import { promises as fs } from "node:fs";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
@@ -93,6 +93,20 @@ export async function run() {
       await wait(peer + "-ready");
     }
   };
+  // Count actual successful publications of the declared output files,
+  // independently of the controller's return value. Both wrappers call the real filesystem.
+  const link = fs.link;
+  const rename = fs.rename;
+  let writes = 0;
+  const outputs = new Set([path.join(workspace, "report.txt"), path.join(workspace, "dirty.txt")]);
+  fs.link = async (...args) => {
+    await link(...args);
+    if (outputs.has(String(args[1]))) writes++;
+  };
+  fs.rename = async (...args) => {
+    await rename(...args);
+    if (outputs.has(String(args[1]))) writes++;
+  };
   let generations = 0;
   test.requestTextProviderPrompt = async (_options, _prompt, _signal, verification) => {
     if (!verification) generations++;
@@ -163,8 +177,13 @@ export async function run() {
       assert.equal((await store.list()).find((task) => task.id === dirtyId)?.status, "open");
       await signal("dirty-rejected");
     }
-    await signal(role + "-result.json", JSON.stringify({ pid: process.pid, generations, applied }));
+    await signal(
+      role + "-result.json",
+      JSON.stringify({ pid: process.pid, generations, applied, writes })
+    );
   } finally {
+    fs.link = link;
+    fs.rename = rename;
     controller.dispose();
     registry.dispose();
   }

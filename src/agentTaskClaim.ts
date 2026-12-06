@@ -28,7 +28,7 @@ export function releaseClaimArgs(issueId: string, actor: string, status = "in_pr
     "--assignee",
     "",
     "--status",
-    "open"
+    status === "in_progress" ? "open" : status
   ];
 }
 

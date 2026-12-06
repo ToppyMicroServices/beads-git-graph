@@ -151,6 +151,27 @@ describe("local tasks without a Beads installation", () => {
     expect(await ready(store)).toEqual([id]);
   });
 
+  it.each(["blocked", "closed"])(
+    "recovers a UUID claim while keeping an intentionally %s task in that state",
+    async (status) => {
+      const store = new LocalTaskStore(await workspace());
+      const id = await create(store, "manually stopped");
+      const actor = `beads-git-graph-${randomUUID()}`;
+      await store.execute(claimArgs(id, actor));
+      await store.execute(["update", id, "--status", status]);
+      await expect(store.execute(releaseClaimArgs(id, actor))).rejects.toThrow();
+      await store.execute(releaseClaimArgs(id, actor, status));
+      const item = (await store.list())[0];
+      expect(item.status).toBe(status);
+      await store.updateTask(
+        id,
+        { title: item.title, status: "open", dependencyIds: [] },
+        item.updatedAt
+      );
+      expect(await ready(store)).toEqual([id]);
+    }
+  );
+
   it("preserves dispatch intent in local task metadata after reopening", async () => {
     const directory = await workspace();
     const store = new LocalTaskStore(directory);

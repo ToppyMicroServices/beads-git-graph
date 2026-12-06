@@ -65,6 +65,10 @@ assert.equal(
   1
 );
 assert.equal(
+  results.reduce((n, r) => n + r.writes, 0),
+  1
+);
+assert.equal(
   await readFile(path.join(workspace, "report.txt"), "utf8"),
   "This synthetic task produced exactly one reviewed report.\n"
 );

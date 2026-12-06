@@ -3537,8 +3537,7 @@ A provider can write only its declared relative target after its model content c
     if (!task) throw new Error("The task no longer exists. Refresh the Tasks view.");
     const selection = await vscode.window.showQuickPick(
       [
-        ...((task.status === "in_progress" &&
-          /^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee)) ||
+        ...(/^beads-git-graph-[0-9a-f-]{36}$/.test(task.assignee) ||
         (task.status === "open" && task.assignee !== "" && task.assignee !== "-")
           ? [
               {
@@ -3566,7 +3565,7 @@ A provider can write only its declared relative target after its model content c
         `Release the claim on ${task.id}?`,
         {
           modal: true,
-          detail: `Owner: ${task.assignee}. Verify the run has stopped and inspect the target and audit artifact before reopening this task.`
+          detail: `Owner: ${task.assignee}. Verify the run has stopped and inspect the target and audit artifact. Clearing the assignment will leave the task ${task.status === "in_progress" ? "open" : task.status}.`
         },
         "Release claim"
       );
