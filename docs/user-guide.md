@@ -22,14 +22,31 @@ Local writes are serialized with a file lock, including writes from other extens
 If the lock remains busy, the write stops with an error; the extension does not remove another
 writer's lock automatically.
 Malformed existing task data is reported and preserved rather than replaced with an empty store.
-This protects the task file; it does not coordinate separate AI sessions or make generated file
-edits atomic across processes.
+Single and parallel AI starts also claim each task under a unique execution owner in the shared
+store before generating a response or creating a worktree. In a Beads database this requires
+a CLI supporting atomic `bd update --if-assignee … --if-status …` guards.
 
 If `.beads` already exists, the extension continues to use Beads and its readiness rules. Beads
 mutations require a compatible `bd` CLI. If `bd` is missing or its schema is unsupported, the
 extension shows that problem and does not silently switch to a local task store. Configure
 `beads-git-graph.bdPath` in machine settings if the executable is not on `PATH`. Existing Beads
 tasks are not migrated or copied automatically.
+
+### Recover an interrupted run
+
+An interrupted start normally releases its own active claim. After a host crash or failed rollback,
+verify that the run stopped, inspect the output file and saved response, and check the task owner.
+For a built-in task, choose **Edit task → Recover abandoned execution claim**. An in-progress task
+reopens. A deliberately blocked or closed task keeps that status. On a previously assigned open
+task, **Clear existing assignment** releases the recorded owner.
+
+For a Beads task, inspect the owner and status with `bd show <id>`. To reopen an abandoned
+in-progress task, substitute that exact owner in
+`bd update <id> --if-assignee <recorded-owner> --if-status in_progress --assignee "" --status open`.
+
+Workspace edits require human review and check the target snapshot and unsaved buffers in windows
+sharing VS Code extension storage. Cross-window checks store hashes of dirty paths. Loose files
+are tracked by their lexical path, and buffer contents stay in the editor.
 
 ## Git history
 
