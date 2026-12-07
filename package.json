@@ -78,7 +78,7 @@
     "ovsx": "1.4.0",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
-    "playwright-core": "1.62.1",
+    "playwright-core": "1.65.2",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
     "vitest": "^4.1.12"
