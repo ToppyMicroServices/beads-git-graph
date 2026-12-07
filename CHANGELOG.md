@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+<!-- daily-generated:start -->
+
+### Weekly Snapshot
+
+- [`b6fe6dc`](https://github.com/ToppyMicroServices/beads-git-graph/commit/b6fe6dc431307a2bd9220af115691bb26ad761f4) Show task names on dependency routes in graph details (#396)
+
+<!-- daily-generated:end -->
+
 ## [0.9.3] - 2026-12-06
 
 ### Added
@@ -613,7 +621,7 @@
 
 Initial release
 
-[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.3...HEAD
 [0.9.1]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.7.0...v0.9.0
 [0.7.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.6.6...v0.7.0
