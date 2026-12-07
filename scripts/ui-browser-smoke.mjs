@@ -204,8 +204,13 @@ async function refresh(executionSnapshot = emptySnapshot, generation = 1) {
   );
   await settle();
 }
+const rectangleZoomTest = "Alt-drag zooms into the selected rectangle";
 async function test(name, run, mode = "graph") {
-  if (process.env.BEADS_ROUTE_SMOKE === "1" && !name.startsWith("Keyboard follows a dependency"))
+  if (
+    process.env.BEADS_ROUTE_SMOKE === "1" &&
+    !name.startsWith("Keyboard follows a dependency") &&
+    name !== rectangleZoomTest
+  )
     return;
   try {
     await reset(mode);
@@ -679,7 +684,7 @@ try {
     await page.keyboard.press("ArrowRight");
     assert.notDeepEqual(await transform(), before);
   });
-  await test("Alt-drag zooms into the selected rectangle", async () => {
+  await test(rectangleZoomTest, async () => {
     const box = await page.locator(".graphScroller").boundingBox();
     const before = await transform();
     await page.keyboard.down("Alt");
