@@ -99,6 +99,68 @@ function supportedCapabilities(workspace: string, workspacePath: string) {
 }
 
 describe("Agent Project Manager webview", () => {
+  it("explains readiness on rows and graph nodes using the whole workspace", () => {
+    const workspacePath = "/fixture";
+    const render = (readinessKnown: boolean) =>
+      renderBeadsWebviewHtml(
+        { cspSource: "vscode-webview:", asWebviewUri: () => "vscode-webview:/view.js" } as never,
+        {} as never,
+        {
+          groups: [
+            {
+              workspace: "Fixture",
+              workspacePath,
+              readinessKnown,
+              items: [
+                makeBead({ id: "parent", type: "epic" }),
+                makeBead({ id: "done", status: "closed" }),
+                makeBead({ id: "build", status: "in_progress" }),
+                makeBead({
+                  id: "ready",
+                  status: "open",
+                  readyByBd: true,
+                  parentId: "parent",
+                  dependencyIds: ["done"]
+                }),
+                makeBead({
+                  id: "review",
+                  status: "open",
+                  readyByBd: false,
+                  dependencyIds: ["done", "build", "<missing>"]
+                }),
+                makeBead({
+                  id: "inconsistent",
+                  status: "open",
+                  readyByBd: true,
+                  dependencyIds: ["build"]
+                }),
+                makeBead({ id: "unconfirmed", status: "open", readyByBd: false })
+              ]
+            }
+          ],
+          emptyWorkspaces: [],
+          unavailableWorkspaces: [],
+          bdExecutableStatus: { available: true, command: "bd", message: null },
+          ...supportedCapabilities("Fixture", workspacePath),
+          errors: [],
+          warnings: []
+        }
+      );
+    const html = render(true);
+    for (const phrase of [
+      "Ready</strong> All prerequisites closed.",
+      "Not ready</strong> Blocked by build · Missing: &lt;missing&gt;",
+      "Check readiness</strong> Store reports ready · Blocked by build",
+      "Not ready</strong> Not returned by bd ready."
+    ]) {
+      expect(html.split(phrase)).toHaveLength(3);
+    }
+    expect(html).not.toContain("Blocked by parent");
+    expect(html).not.toContain("Blocked by done");
+    expect(html).toContain("Missing dependency: &lt;missing&gt;");
+    expect(render(false)).toContain("Unknown</strong> Readiness check unavailable.");
+  });
+
   it("renders a truthful, actionable mixed-work queue", () => {
     const workspacePath = "/tmp/mission&control";
     const result: BeadLoadResult = {
