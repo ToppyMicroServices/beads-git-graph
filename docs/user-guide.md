@@ -48,6 +48,12 @@ Workspace edits require human review and check the target snapshot and unsaved b
 sharing VS Code extension storage. Cross-window checks store hashes of dirty paths. Loose files
 are tracked by their lexical path, and buffer contents stay in the editor.
 
+## Reading task readiness
+
+Both the table and the graph explain whether an open task can start. A dashed parent line groups work. Only prerequisite links set execution order. **Blocked by** names unfinished prerequisites, while **Missing** names references absent from the loaded workspace. Closing a parent does not satisfy an unrelated prerequisite.
+
+**Unknown** means the store could not confirm readiness. **Check readiness** flags a conflict between the store and the loaded dependencies. Refresh the workspace and review the links before starting work. A warning about an unlinked sibling is advisory. Use the `independent` label when it really has no prerequisites.
+
 ## Git history
 
 Run **Beads Git Graph: View Git Graph (git log)** from the Command Palette to inspect branches,

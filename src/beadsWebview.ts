@@ -237,6 +237,54 @@ function getExecutionStateLabel(item: BeadItem, normalizedStatus: string, derive
   return "";
 }
 
+function renderReadiness(
+  item: BeadItem,
+  itemsById: ReadonlyMap<string, BeadItem>,
+  readinessKnown: boolean,
+  isLocal: boolean
+) {
+  const status = normalizeBeadStatus(item.status);
+  const missing: string[] = [];
+  const waiting: string[] = [];
+  for (const id of new Set(item.dependencyIds)) {
+    const target = itemsById.get(id);
+    if (!target) missing.push(id);
+    else if (normalizeBeadStatus(target.status) !== "closed") waiting.push(id);
+  }
+  const state = (kind: string, label: string, reason: string) =>
+    `<div class="taskReadiness ${kind}"><strong>${label}</strong> ${escapeHtml(reason)}</div>`;
+  if (item.synthetic) return state("neutral", "Merge gate", "Check the associated pull requests.");
+  if (status === "closed") return state("neutral", "Closed", "No start needed.");
+  if (waiting.length || missing.length) {
+    const reasons = [
+      waiting.length ? `Blocked by ${waiting.join(", ")}` : "",
+      missing.length ? `Missing: ${missing.join(", ")}` : ""
+    ].filter(Boolean);
+    if (status === "in_progress") return state("waiting", "In progress", reasons.join(" · "));
+    if (item.readyByBd && readinessKnown) {
+      return state("waiting", "Check readiness", `Store reports ready · ${reasons.join(" · ")}`);
+    }
+    return state("waiting", "Not ready", reasons.join(" · "));
+  }
+  if (status === "in_progress") return state("neutral", "In progress", "Already started.");
+  if (status === "blocked") return state("waiting", "Not ready", "Marked blocked.");
+  if (status !== "open") return state("neutral", "Not ready", `Status: ${item.status}`);
+  if (normalizeBeadType(item.type) === "epic")
+    return state("neutral", "Epic", "Review child tasks.");
+  if (!readinessKnown) return state("neutral", "Unknown", "Readiness check unavailable.");
+  if (!item.readyByBd) {
+    return state(
+      "waiting",
+      "Not ready",
+      isLocal ? "Local readiness unconfirmed." : "Not returned by bd ready."
+    );
+  }
+  const reason = item.dependencyIds.length
+    ? "All prerequisites closed."
+    : "No prerequisites listed.";
+  return state("confirmed", "Ready", reason);
+}
+
 function hasNoDependencyIntent(item: BeadItem) {
   return item.labels
     .split(/[, ]+/)
@@ -706,7 +754,7 @@ function renderBeadsDependencyGraph(
         ]
           .filter((badge) => badge !== "")
           .join("");
-        return `<div class="graphNode graphLayoutNode ${graphWorkFocus === "running" ? "runningGraphNode " : graphWorkFocus === "next-ready" ? "nextReadyGraphNode " : ""}${node.critical ? "criticalGraphNode" : ""}${node.cycle ? " cycleGraphNode" : ""}${dependencyWarning === "" ? "" : " dependencyWarningGraphNode"}${mergeRiskWarning === "" ? "" : " mergeRiskGraphNode"}" data-graph-id="${escapeHtml(item.id)}" data-graph-level="${level + 1}" data-graph-lane="${lane}" data-status="${escapeHtml(normalizedStatus)}" data-work-focus="${graphWorkFocus}" data-critical="${node.critical ? "1" : "0"}" data-cycle="${node.cycle ? "1" : "0"}" data-parent-id="${escapeHtml(parentId)}" data-epic-id="${escapeHtml(epicId ?? "")}" data-depth="${depth}" style="${initialDisplay}--graph-x:${x}px;--graph-y:${y}px"><div class="graphNodeTop"><span class="typeBadge type-${escapeHtml(normalizedType)}">${escapeHtml(item.type)}</span>${graphWorkBadge}<span class="criticalBadge"${node.critical ? "" : " hidden"}>Longest chain</span><span class="cycleBadge"${node.cycle ? "" : " hidden"}>Cycle</span></div><div class="beadId">${escapeHtml(item.id)}</div><div class="graphNodeTitle">${escapeHtml(item.title)}</div><div class="graphNodeBadges"><span class="statusBadge status-${escapeHtml(normalizedStatus.replace(/_/g, "-"))}">${escapeHtml(beadStatusLabel(normalizedStatus))}</span><span class="priorityBadge priority-${escapeHtml(normalizedPriority.toLowerCase())}">${escapeHtml(normalizedPriority)}</span>${graphBadges}</div>${dependencyWarning === "" ? "" : `<div class="graphWarning">${escapeHtml(dependencyWarning)}</div>`}${mergeRiskWarning === "" ? "" : `<div class="graphWarning graphMergeRisk">${escapeHtml(mergeRiskWarning)}</div>`}${dependencyLines === "" ? "" : `<div class="graphRelations">${dependencyLines}</div>`}<div class="graphNodeActions"><button class="graphDetailsBead" type="button" data-graph-details-id="${escapeHtml(item.id)}" data-graph-details-workspace="${escapeHtml(workspacePath)}" aria-label="${escapeHtml(`Details for ${taskActionContext}`)}">Details</button>${actionHtml}</div></div>`;
+        return `<div class="graphNode graphLayoutNode ${graphWorkFocus === "running" ? "runningGraphNode " : graphWorkFocus === "next-ready" ? "nextReadyGraphNode " : ""}${node.critical ? "criticalGraphNode" : ""}${node.cycle ? " cycleGraphNode" : ""}${dependencyWarning === "" ? "" : " dependencyWarningGraphNode"}${mergeRiskWarning === "" ? "" : " mergeRiskGraphNode"}" data-graph-id="${escapeHtml(item.id)}" data-graph-level="${level + 1}" data-graph-lane="${lane}" data-status="${escapeHtml(normalizedStatus)}" data-work-focus="${graphWorkFocus}" data-critical="${node.critical ? "1" : "0"}" data-cycle="${node.cycle ? "1" : "0"}" data-parent-id="${escapeHtml(parentId)}" data-epic-id="${escapeHtml(epicId ?? "")}" data-depth="${depth}" style="${initialDisplay}--graph-x:${x}px;--graph-y:${y}px"><div class="graphNodeTop"><span class="typeBadge type-${escapeHtml(normalizedType)}">${escapeHtml(item.type)}</span>${graphWorkBadge}<span class="criticalBadge"${node.critical ? "" : " hidden"}>Longest chain</span><span class="cycleBadge"${node.cycle ? "" : " hidden"}>Cycle</span></div><div class="beadId">${escapeHtml(item.id)}</div><div class="graphNodeTitle">${escapeHtml(item.title)}</div><div class="graphNodeBadges"><span class="statusBadge status-${escapeHtml(normalizedStatus.replace(/_/g, "-"))}">${escapeHtml(beadStatusLabel(normalizedStatus))}</span><span class="priorityBadge priority-${escapeHtml(normalizedPriority.toLowerCase())}">${escapeHtml(normalizedPriority)}</span>${graphBadges}</div>${renderReadiness(item, itemsById, readinessKnown, isLocal)}${dependencyWarning === "" ? "" : `<div class="graphWarning">${escapeHtml(dependencyWarning)}</div>`}${mergeRiskWarning === "" ? "" : `<div class="graphWarning graphMergeRisk">${escapeHtml(mergeRiskWarning)}</div>`}${dependencyLines === "" ? "" : `<div class="graphRelations">${dependencyLines}</div>`}<div class="graphNodeActions"><button class="graphDetailsBead" type="button" data-graph-details-id="${escapeHtml(item.id)}" data-graph-details-workspace="${escapeHtml(workspacePath)}" aria-label="${escapeHtml(`Details for ${taskActionContext}`)}">Details</button>${actionHtml}</div></div>`;
       })
       .join("");
   }).join("");
@@ -927,6 +975,7 @@ export function renderBeadsWebviewHtml(
         const dependencyWarnings = buildDependencyLintWarnings(
           flatItems.map((entry) => entry.item)
         );
+        const itemsById = new Map(flatItems.map(({ item }) => [item.id, item]));
         const itemRows = flatItems
           .map(({ item, parentId, epicId, depth, orderIndex, guideColumns, isLastSibling }) => {
             const normalizedStatus = normalizeBeadStatus(item.status);
@@ -1056,7 +1105,7 @@ export function renderBeadsWebviewHtml(
               childCount > 0
                 ? `<button class="collapseToggle" type="button" aria-expanded="true" title="Toggle subprojects"><span class="collapseIcon" aria-hidden="true">▾</span></button>`
                 : '<span class="collapseSpacer" aria-hidden="true"></span>';
-            return `<tr class="${rowClasses}"${initialRowStyle} data-id="${escapeHtml(item.id)}" data-workspace-path="${escapeHtml(group.workspacePath)}" data-details-id="${escapeHtml(detailsId)}" data-parent-id="${escapeHtml(parentId ?? "")}" data-epic-id="${escapeHtml(epicId ?? "")}" data-bead-type="${escapeHtml(normalizedType)}" data-depth="${depth}" data-child-count="${childCount}" data-order-index="${orderIndex}" data-guide-columns="${guideColumns.map((value) => (value ? "1" : "0")).join("")}" data-last-sibling="${isLastSibling ? "1" : "0"}" data-status="${escapeHtml(normalizedStatus)}" data-parallelizable="${item.parallelizable ? "1" : "0"}" data-parallel-source="${escapeHtml(item.parallelizableSource)}" data-item="${escapeHtml(encodeURIComponent(JSON.stringify(serializedItem)))}" data-updated-ts="${updatedTs}" data-type-sort="${typeSortOrder}" data-priority-sort="${Number.isNaN(prioritySortOrder) ? 9 : prioritySortOrder}"><td><span class="typeBadge type-${escapeHtml(normalizedType)}">${escapeHtml(item.type)}</span></td><td class="parallelCell">${parallelCell}</td><td><div class="titleCell" style="--tree-width:${treeWidth}px">${hierarchyToggle}<div class="titleContent"><div class="beadId">${escapeHtml(item.id)}</div><button class="beadTitle beadDetailsButton" type="button" aria-expanded="false" aria-controls="${escapeHtml(detailsId)}">${escapeHtml(item.title)}</button>${executionBadges === "" ? "" : `<div class="beadMeta">${executionBadges}</div>`}</div><button class="rowActionsButton" type="button" aria-haspopup="menu" aria-controls="rowContextMenu" aria-expanded="false" aria-label="${escapeHtml(`Actions for ${item.id}: ${item.title}`)}" title="Task actions">•••</button></div></td><td><div class="statusCell"><span class="statusBadge status-${escapeHtml(normalizedStatus.replace(/_/g, "-"))}">${escapeHtml(statusLabel)}</span>${progressLabel === "" ? "" : `<span class="progressText">${escapeHtml(progressLabel)}</span>`}</div></td><td><span class="priorityBadge priority-${escapeHtml(normalizedPriority.toLowerCase())}">${escapeHtml(normalizedPriority)}</span></td><td class="updatedCell" title="${escapeHtml(item.updatedAt)}">${escapeHtml(shortUpdated)}</td></tr>`;
+            return `<tr class="${rowClasses}"${initialRowStyle} data-id="${escapeHtml(item.id)}" data-workspace-path="${escapeHtml(group.workspacePath)}" data-details-id="${escapeHtml(detailsId)}" data-parent-id="${escapeHtml(parentId ?? "")}" data-epic-id="${escapeHtml(epicId ?? "")}" data-bead-type="${escapeHtml(normalizedType)}" data-depth="${depth}" data-child-count="${childCount}" data-order-index="${orderIndex}" data-guide-columns="${guideColumns.map((value) => (value ? "1" : "0")).join("")}" data-last-sibling="${isLastSibling ? "1" : "0"}" data-status="${escapeHtml(normalizedStatus)}" data-parallelizable="${item.parallelizable ? "1" : "0"}" data-parallel-source="${escapeHtml(item.parallelizableSource)}" data-item="${escapeHtml(encodeURIComponent(JSON.stringify(serializedItem)))}" data-updated-ts="${updatedTs}" data-type-sort="${typeSortOrder}" data-priority-sort="${Number.isNaN(prioritySortOrder) ? 9 : prioritySortOrder}"><td><span class="typeBadge type-${escapeHtml(normalizedType)}">${escapeHtml(item.type)}</span></td><td class="parallelCell">${parallelCell}</td><td><div class="titleCell" style="--tree-width:${treeWidth}px">${hierarchyToggle}<div class="titleContent"><div class="beadId">${escapeHtml(item.id)}</div><button class="beadTitle beadDetailsButton" type="button" aria-expanded="false" aria-controls="${escapeHtml(detailsId)}">${escapeHtml(item.title)}</button>${renderReadiness(item, itemsById, readinessKnown, isLocal)}${executionBadges === "" ? "" : `<div class="beadMeta">${executionBadges}</div>`}</div><button class="rowActionsButton" type="button" aria-haspopup="menu" aria-controls="rowContextMenu" aria-expanded="false" aria-label="${escapeHtml(`Actions for ${item.id}: ${item.title}`)}" title="Task actions">•••</button></div></td><td><div class="statusCell"><span class="statusBadge status-${escapeHtml(normalizedStatus.replace(/_/g, "-"))}">${escapeHtml(statusLabel)}</span>${progressLabel === "" ? "" : `<span class="progressText">${escapeHtml(progressLabel)}</span>`}</div></td><td><span class="priorityBadge priority-${escapeHtml(normalizedPriority.toLowerCase())}">${escapeHtml(normalizedPriority)}</span></td><td class="updatedCell" title="${escapeHtml(item.updatedAt)}">${escapeHtml(shortUpdated)}</td></tr>`;
           })
           .join("");
         const graphHtml = renderBeadsDependencyGraph(
@@ -1278,6 +1327,10 @@ th:nth-child(1){width:52px;}th:nth-child(2){width:72px;}th:nth-child(4){width:78
 .beadId{font-size:10px;color:var(--vscode-descriptionForeground);margin-bottom:2px;}
 .titleCell{position:relative;display:flex;align-items:flex-start;gap:6px;min-width:0;padding-left:calc(var(--tree-width, 0px) + 4px);}
 .titleContent{min-width:0;flex:1 1 auto;}
+.taskReadiness{margin-top:4px;font-size:11px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;color:var(--vscode-descriptionForeground);}
+.taskReadiness strong{color:var(--vscode-foreground);margin-right:3px;}
+.taskReadiness.waiting strong{color:var(--vscode-editorWarning-foreground,#f59e0b);}
+.taskReadiness.confirmed strong{color:var(--vscode-testing-iconPassed,#73c991);}
 .rowActionsButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 26px;width:26px;height:22px;margin-top:0;padding:0;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--vscode-descriptionForeground);font-size:11px;letter-spacing:-1px;}
 .rowActionsButton:hover,.rowActionsButton:focus-visible{border-color:var(--vscode-panel-border);background:rgba(128,128,128,.12);color:var(--vscode-foreground);}
 .collapseToggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:18px;margin-top:1px;padding:0;border-radius:5px;border:1px solid transparent;background:transparent;color:var(--vscode-descriptionForeground);}
