@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+<!-- daily-generated:start -->
+
+### Weekly Snapshot
+
+- [`c8be9a3`](https://github.com/ToppyMicroServices/beads-git-graph/commit/c8be9a33d58c169239abf6bb25faa5a67498b461) build(deps-dev): bump fast-check from 4.10.2 to 4.11.0 (#398)
+- [`d85c07d`](https://github.com/ToppyMicroServices/beads-git-graph/commit/d85c07dcafd28455a513f89a9f1cfb5c85047cfd) build(deps-dev): bump oxlint from 1.96.0 to 1.97.0 (#401)
+- [`5e82ed9`](https://github.com/ToppyMicroServices/beads-git-graph/commit/5e82ed9bb98e0659003c2433a1ffb34c3eb2aa29) build(deps-dev): bump oxfmt from 0.81.0 to 0.82.0 (#402)
+- [`55b7a24`](https://github.com/ToppyMicroServices/beads-git-graph/commit/55b7a243c7930a487f96e9fb401404406587d865) Keep Beads packaging compatible with the supported VS Code API (#400)
+
+<!-- daily-generated:end -->
+
 ## [0.9.4] - 2026-12-07
 
 ### Fixed
@@ -620,7 +631,7 @@
 
 Initial release
 
-[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.4...HEAD
 [0.9.1]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.7.0...v0.9.0
 [0.7.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.6.6...v0.7.0
