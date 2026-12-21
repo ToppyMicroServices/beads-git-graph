@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+<!-- daily-generated:start -->
+
+### Weekly Snapshot
+
+- [`8a259ce`](https://github.com/ToppyMicroServices/beads-git-graph/commit/8a259ceb4ae5e5617b2927f07c8186b354a60636) Show prerequisite status and reasons in graph and table views (#411)
+- [`314b277`](https://github.com/ToppyMicroServices/beads-git-graph/commit/314b277e447fd8e39810f9dd6d6fcddbc6ce7e23) build(deps-dev): bump oxfmt from 0.82.0 to 0.83.0 (#408)
+- [`21f7b51`](https://github.com/ToppyMicroServices/beads-git-graph/commit/21f7b51be3024fa14cf4cf5caef8a4d13955ec38) build(deps-dev): bump vite from 8.4.2 to 8.4.3 (#409)
+- [`8645d1c`](https://github.com/ToppyMicroServices/beads-git-graph/commit/8645d1c003a0ddccd578ea978de12bfb3c052319) build(deps-dev): bump oxlint from 1.97.0 to 1.98.0 (#410)
+- [`124a592`](https://github.com/ToppyMicroServices/beads-git-graph/commit/124a5923face1b0221742c2cc088680ecd57dcaa) build(deps-dev): bump playwright-core from 1.65.2 to 1.66.0 (#403)
+- [`7c81c76`](https://github.com/ToppyMicroServices/beads-git-graph/commit/7c81c76689c6862f2468cb7ee907eeecaf861661) build(deps-dev): bump ovsx from 1.4.0 to 1.5.0 (#404)
+- [`6e5de0d`](https://github.com/ToppyMicroServices/beads-git-graph/commit/6e5de0d9dae4023c0cfa517f275afcacdcb49502) build(deps-dev): bump vite from 8.4.1 to 8.4.2 (#406)
+- [`c8be9a3`](https://github.com/ToppyMicroServices/beads-git-graph/commit/c8be9a33d58c169239abf6bb25faa5a67498b461) build(deps-dev): bump fast-check from 4.10.2 to 4.11.0 (#398)
+- [`d85c07d`](https://github.com/ToppyMicroServices/beads-git-graph/commit/d85c07dcafd28455a513f89a9f1cfb5c85047cfd) build(deps-dev): bump oxlint from 1.96.0 to 1.97.0 (#401)
+- [`5e82ed9`](https://github.com/ToppyMicroServices/beads-git-graph/commit/5e82ed9bb98e0659003c2433a1ffb34c3eb2aa29) build(deps-dev): bump oxfmt from 0.81.0 to 0.82.0 (#402)
+- [`55b7a24`](https://github.com/ToppyMicroServices/beads-git-graph/commit/55b7a243c7930a487f96e9fb401404406587d865) Keep Beads packaging compatible with the supported VS Code API (#400)
+
+<!-- daily-generated:end -->
+
 ## [0.9.4] - 2026-12-07
 
 ### Fixed
@@ -620,7 +638,7 @@
 
 Initial release
 
-[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.4...HEAD
 [0.9.1]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.7.0...v0.9.0
 [0.7.0]: https://github.com/ToppyMicroServices/beads-git-graph/compare/v0.6.6...v0.7.0
