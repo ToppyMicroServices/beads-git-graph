@@ -1,0 +1,74 @@
+name: Gemini OIDC smoke test
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref_protected &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: gcp-gemini-oidc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Exchange the workflow identity
+        id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GEMINI_WIF_PROVIDER }}
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify one synthetic Gemini response
+        env:
+          GOOGLE_FEDERATED_TOKEN: ${{ steps.google.outputs.auth_token }}
+          GEMINI_PROJECT_ID: ${{ vars.GEMINI_PROJECT_ID }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_LOCATION: ${{ vars.GEMINI_LOCATION }}
+        shell: bash
+        run: |
+          python3 -I -B - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.request
+          from urllib.error import HTTPError, URLError
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          project = os.environ['GEMINI_PROJECT_ID']
+          model = os.environ['GEMINI_MODEL']
+          location = os.environ['GEMINI_LOCATION']
+          token = os.environ['GOOGLE_FEDERATED_TOKEN']
+          if not (re.fullmatch(r'[a-z][a-z0-9-]{4,28}[a-z0-9]', project)
+                  and re.fullmatch(r'gemini-[A-Za-z0-9._-]+', model)
+                  and re.fullmatch(r'global|[a-z]+(?:-[a-z0-9]+)+', location)
+                  and token and not re.search(r'\s', token)):
+              raise SystemExit('Missing or invalid OIDC test configuration')
+          host = 'aiplatform.googleapis.com' if location == 'global' else f'{location}-aiplatform.googleapis.com'
+          endpoint = f'https://{host}/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent'
+          payload = {
+              'contents': [{'role': 'user', 'parts': [{'text': 'Reply with one short word.'}]}],
+              'generationConfig': {'maxOutputTokens': 512}
+          }
+          request = urllib.request.Request(endpoint, json.dumps(payload).encode(), {
+              'Authorization': f'Bearer {token}', 'Content-Type': 'application/json',
+              'X-Goog-User-Project': project,
+          })
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(request, timeout=40) as response:
+                  result = json.load(response)
+          except HTTPError as error:
+              raise SystemExit(f'Gemini request failed (HTTP {error.code})') from None
+          except (URLError, TimeoutError, ValueError):
+              raise SystemExit('Gemini request failed or response could not be read') from None
+          if not any(c.get('finishReason') == 'STOP' and any(
+                  p.get('text', '').strip() and not p.get('thought')
+                  for p in c.get('content', {}).get('parts', []))
+                  for c in result.get('candidates', [])):
+              raise SystemExit('Gemini did not return a complete reply')
+          print('GEMINI_OIDC_OK')
+          PY
